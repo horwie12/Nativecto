@@ -9,14 +9,14 @@
        SUPABASE & AUTH CONFIGURATION (Edit these values for GitHub Pages)
        - supabaseUrl: https://YOUR-PROJECT-REF.supabase.co
        - supabaseAnonKey: sb_publishable_... (or legacy anon key)
-       - requireEmailOtpOnLogin: true enforces Email OTP verification gate
+       - requireEmailOtpOnLogin: true also asks Google/Apple users for an email code
        - allowSandboxFallback: keep false in production; true for local preview
        ===================================================================== -->
   <script>
     window.NCTO_AUTH_CONFIG = {
-      supabaseUrl: "",
-      supabaseAnonKey: "",
-      requireEmailOtpOnLogin: true,
+      supabaseUrl: "https://xdsdmbqkgbokjftqwive.supabase.co",
+      supabaseAnonKey: "sb_publishable_6Mri8SiW8u5AenQb4wH-SQ_4M0wH_kD",
+      requireEmailOtpOnLogin: false,
       allowSandboxFallback: false,
       githubPagesSiteUrl: "",
       githubPagesRedirectUrl: ""
@@ -705,7 +705,8 @@ create policy "posts_read" on public.posts for select using (true);
 create policy "posts_insert_own" on public.posts for insert with check (auth.uid() = author_id);
 create policy "follows_read" on public.follows for select using (true);
 create policy "follows_own" on public.follows for all using (auth.uid() = follower_id) with check (auth.uid() = follower_id);
-create policy "messages_auth_rw" on public.messages for all using (auth.role() = 'authenticated') with check (auth.uid() = sender_id);</pre>
+create policy "messages_read" on public.messages for select to authenticated using (thread_id = 'global' or thread_id = auth.uid()::text or sender_id = auth.uid());
+create policy "messages_send_own" on public.messages for insert to authenticated with check (auth.uid() = sender_id);</pre>
       </div>
     </div>
   </div>
@@ -721,7 +722,7 @@ create policy "messages_auth_rw" on public.messages for all using (auth.role() =
         {
           supabaseUrl: "",
           supabaseAnonKey: "",
-          requireEmailOtpOnLogin: true,
+          requireEmailOtpOnLogin: false,
           allowSandboxFallback: false,
           githubPagesSiteUrl: "",
           githubPagesRedirectUrl: "",
@@ -1344,6 +1345,24 @@ create policy "messages_auth_rw" on public.messages for all using (auth.role() =
       $("btnCloseAccountModal").addEventListener("click", closeAccountModal);
       $("accountModal").addEventListener("click", (e) => { if (e.target === $("accountModal")) closeAccountModal(); });
 
+      // Switch to the signed-in user's profile (after a Google / Apple redirect or a page reload)
+      function adoptSession(user) {
+        const email = (user.email || "").toLowerCase();
+        let acc = appState.accounts.find((a) => a.id === user.id || (email && a.email === email));
+        if (!acc) {
+          const meta = user.user_metadata || {};
+          const name = String(meta.full_name || meta.name || email.split("@")[0] || "Member").replace(/[<>&"']/g, "").slice(0, 40);
+          const slug = (email.split("@")[0] || name).replace(/[^a-z0-9_]/gi, "").slice(0, 14) || "member";
+          acc = createAccountRecord({ username: slug, displayName: name, handle: "@" + slug, email });
+          acc.id = user.id;
+          appState.accounts.push(acc);
+        }
+        appState.activeAccountId = acc.id;
+        appState.pendingOtpEmail = "";
+        saveAppState(); updateUI(); renderTradeFeed(); renderTimeline(); renderChat();
+        showToast(`Signed in as ${email || acc.handle}`, "buy");
+      }
+
       // Supabase OAuth (Google & Apple)
       async function startOAuth(provider) {
         if (!supabaseClient) return showToast("Configure supabaseUrl & supabaseAnonKey in window.NCTO_AUTH_CONFIG first");
@@ -1589,6 +1608,8 @@ create policy "messages_auth_rw" on public.messages for all using (auth.role() =
             appState.pendingOtpEmail = email;
             saveAppState();
             openAccountModal();
+          } else if (session?.user) {
+            adoptSession(session.user);
           }
         }
 
