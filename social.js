@@ -2,7 +2,7 @@
 (function () {
   "use strict";
   let app, sb, me = null, myProfile = null, following = new Set();
-  let filter = "all", viewing = null, openComments = new Set(), loadSeq = 0;
+  let filter = "mine", viewing = null, openComments = new Set(), loadSeq = 0;
 
   const q = (s, el = document) => el.querySelector(s);
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -30,7 +30,19 @@
   .sx .tabs button{padding:5px 12px;border-radius:10px;color:#94a3b8}.sx .tabs button.sel{background:rgba(255,255,255,.15);color:#fff;font-weight:700}
   .sx .scroll{max-height:60vh;overflow-y:auto}
   .sx-modal{position:fixed;inset:0;z-index:45;background:rgba(0,0,0,.8);display:none;align-items:center;justify-content:center;padding:14px}
-  .sx-modal>div{width:100%;max-width:520px;max-height:90vh;overflow-y:auto;background:#0b1018;border:1px solid rgba(255,255,255,.14);border-radius:26px;padding:18px}`;
+  .sx-modal>div{width:100%;max-width:520px;max-height:90vh;overflow-y:auto;background:#0b1018;border:1px solid rgba(255,255,255,.14);border-radius:26px;padding:18px}
+  #sxHome{position:fixed;inset:0;z-index:30;overflow-y:auto;background:radial-gradient(900px 500px at 50% -10%,#0f2a33 0%,#050608 60%);display:none}
+  #sxHome .wrap{max-width:620px;margin:0 auto;padding:0 12px 60px}
+  #sxHome .top{position:sticky;top:0;z-index:2;display:flex;justify-content:space-between;align-items:center;padding:12px 0;background:rgba(5,6,8,.92)}
+  #sxHome .brand{font-size:20px;font-weight:700;background:linear-gradient(90deg,#34d399,#22d3ee);-webkit-background-clip:text;background-clip:text;color:transparent}
+  #sxHome .cover{height:140px;border-radius:22px 22px 0 0;background:linear-gradient(120deg,#064e3b,#0e7490 55%,#1e1b4b)}
+  #sxHome .head{text-align:center;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);border-radius:22px;padding-bottom:14px}
+  #sxHome .head .av.big{width:112px;height:112px;font-size:42px;margin:-60px auto 0;display:flex;border:4px solid #050608}
+  #sxHome .composer{width:100%;text-align:left;border:1px solid rgba(255,255,255,.14);border-radius:999px;padding:12px 16px;color:#94a3b8;background:rgba(255,255,255,.05)}
+  #sxHome .wallet{background:linear-gradient(90deg,#34d399,#22d3ee);color:#020617;font-weight:700;border-radius:999px;padding:8px 16px}
+  #sxHome .login{margin-top:12vh;text-align:center}
+  #sxHome .login .card>*{width:100%;margin-top:10px;box-sizing:border-box}
+  #sxBack{position:fixed;left:12px;bottom:14px;z-index:40;display:none;background:#22d3ee;color:#020617;font-weight:700;border-radius:999px;padding:12px 18px;box-shadow:0 8px 24px rgba(0,0,0,.5)}`;
 
   const avatar = (p, cls = "") => /^https:\/\//.test(p?.avatar_url || "")
     ? `<img class="av ${cls}" src="${esc(p.avatar_url)}" alt="">`
@@ -109,9 +121,48 @@
 
   async function loadFeed() {
     const seq = ++loadSeq;
-    const html = await postsHtml(filter === "following" && me ? [me.id, ...following] : null);
-    if (seq === loadSeq) q("#sxList").innerHTML = html;
-    q("#sxCount").textContent = me ? `${following.size} following` : "Public timeline";
+    if (!me) return;
+    const ids = filter === "mine" ? [me.id] : filter === "following" ? [me.id, ...following] : null;
+    const [html, ers] = await Promise.all([postsHtml(ids), sb.from("follows").select("follower_id").eq("following_id", me.id)]);
+    if (seq !== loadSeq) return;
+    q("#sxList").innerHTML = html;
+    renderHead((ers.data || []).length);
+  }
+
+  function renderHead(followers) {
+    const acc = app.getAccount();
+    const p = myProfile || { display_name: acc.displayName };
+    q("#sxHead").innerHTML = `<div class="cover"></div>${avatar(p, "big")}
+      <h2 style="margin:8px 0 0;font-size:22px">${esc(p.display_name)}</h2>
+      <div class="muted">${myProfile ? "@" + esc(myProfile.handle) : "Profile not created yet"}</div>
+      <div class="body" style="padding:0 14px">${esc(myProfile?.bio)}</div>
+      <div class="row" style="justify-content:center;gap:22px"><button data-act="list" data-id="${esc(me.id)}" data-list="following"><b>${following.size}</b> Following</button><button data-act="list" data-id="${esc(me.id)}" data-list="followers"><b>${followers}</b> Followers</button></div>
+      <div class="row" style="justify-content:center;margin-top:12px"><button class="ghost" data-act="edit">Edit profile</button><button class="wallet" data-act="wallet">👛 My crypto wallet</button></div>`;
+  }
+
+  // "home" is the timeline (or the sign-in screen); "wallet" is the trading terminal.
+  function show(view) {
+    q("#sxHome").style.display = view === "home" ? "block" : "none";
+    q("#sxBack").style.display = view === "wallet" ? "block" : "none";
+  }
+
+  function renderHome() {
+    const home = q("#sxHome .wrap");
+    if (!me) {
+      home.innerHTML = `<div class="login"><div class="brand" style="font-size:34px">NativeCTO</div><div class="muted">Sign in or create your account</div>
+        <div class="card"><button class="ghost" data-act="oauth" data-id="btnOAuthGoogle">Continue with Google</button><button class="ghost" data-act="oauth" data-id="btnOAuthApple">Continue with Apple / iPhone ID</button>
+        <form data-form="email"><input name="email" type="email" placeholder="you@example.com" required><button class="btn" style="width:100%;margin-top:8px">Email me a sign-in link</button></form>
+        <div class="muted">Open the email on this device and tap the link.</div></div></div>`;
+      return;
+    }
+    home.innerHTML = `<div class="top"><span class="brand">NativeCTO</span><div class="row"><button class="ghost" data-act="refresh" aria-label="Refresh">↻</button><button class="wallet" data-act="wallet">Wallet</button><button class="ghost" data-act="signout">Sign out</button></div></div>
+      <div class="head" id="sxHead"></div>
+      <div class="card"><button class="composer" data-act="compose">What's on your mind?</button>
+        <form data-form="post" id="sxComposer" style="display:none"><textarea name="body" rows="4" maxlength="500" placeholder="What's on your mind?" required></textarea>
+          <div class="row between" style="margin-top:8px"><span class="muted">Everyone can see this</span><button class="btn">Post</button></div></form></div>
+      <div class="row tabs" style="margin-top:14px">${[["mine", "My timeline"], ["following", "Following"], ["all", "Everyone"]].map(([k, t]) => `<button data-act="filter" data-id="${k}" class="${filter === k ? "sel" : ""}">${t}</button>`).join("")}</div>
+      <div id="sxList"></div>`;
+    renderHead(0);
   }
 
   async function loadFollowing() {
@@ -206,7 +257,6 @@
     chip.style.backgroundSize = "cover";
     chip.style.color = chip.style.backgroundImage ? "transparent" : "";
     if (myProfile) app.setIdentity(myProfile.display_name, "@" + myProfile.handle);
-    q("#sxHint").textContent = myProfile ? `Posting as @${myProfile.handle}` : me ? "Create a profile to post" : "Sign in to post";
   }
 
   // Coins follow the account: load the saved wallet, or save the starting one.
@@ -217,17 +267,20 @@
 
   async function setUser(user) {
     if ((user?.id || null) === (me?.id || null) && user) return;
-    me = user || null; myProfile = null; closeModal();
+    me = user || null; myProfile = null; filter = "mine"; closeModal();
+    q("#btnCloseAccountModal").click();
+    renderHome(); show("home");
     if (me) {
       app.useUser(me);
       await loadWallet();
       const { data, error } = await sb.from("profiles").select("*").eq("id", me.id).maybeSingle();
       if (!fail(error) && data?.handle) myProfile = data;
-      if (!error && !myProfile) { q("#btnCloseAccountModal").click(); openEditor(); }
+      if (!error && !myProfile) openEditor();
     }
     await loadFollowing();
     applyProfile();
-    loadFeed();
+    await loadFeed();
+    app.ready();
   }
 
   async function refresh() {
@@ -238,10 +291,14 @@
   async function act(el) {
     const { act: a, id } = el.dataset;
     if (a === "close") return closeModal();
+    if (a === "home") { show("home"); return loadFeed(); }
+    if (a === "wallet") return show("wallet");
+    if (a === "oauth") return q("#" + el.dataset.id).click();
+    if (a === "signout") return q("#btnSignOutAccount").click();
+    if (a === "compose") { if (!requireProfile()) return; el.style.display = "none"; q("#sxComposer").style.display = "block"; return q("#sxComposer textarea").focus(); }
     if (a === "profile") return openProfile(id);
     if (a === "list") return openProfile(id, el.dataset.list);
     if (a === "filter") {
-      if (id === "following" && !requireProfile()) return;
       filter = id;
       document.querySelectorAll(".sx .tabs button").forEach((b) => b.classList.toggle("sel", b.dataset.id === id));
       return loadFeed();
@@ -266,6 +323,7 @@
 
   async function submit(form) {
     const kind = form.dataset.form;
+    if (kind === "email") { q("#otpEmailInput").value = form.email.value; return q("#btnSendOtp").click(); }
     if (!requireProfileFor(kind)) return;
     if (kind === "profile") return saveProfile(form);
     const body = form.body.value.trim();
@@ -275,6 +333,7 @@
       : await sb.from("comments").insert({ post_id: form.dataset.id, author_id: me.id, body });
     if (fail(res.error)) return;
     form.reset();
+    if (kind === "post") { form.style.display = "none"; q('[data-act="compose"]').style.display = ""; }
     refresh();
   }
   const requireProfileFor = (kind) => (kind === "profile" ? Boolean(me) : requireProfile());
@@ -285,24 +344,18 @@
     document.head.insertAdjacentHTML("beforeend", `<style>${CSS}</style>`);
     const panel = q("#panelTimeline");
     panel.classList.add("sx");
-    panel.innerHTML = `
-      <div class="row between"><div class="row tabs"><button class="sel" data-act="filter" data-id="all">All</button><button data-act="filter" data-id="following">Following</button></div>
-        <div class="row"><button class="ghost" data-act="refresh">↻</button><button class="ghost" data-act="mine">My profile</button></div></div>
-      <div class="muted" id="sxCount" style="margin-top:6px"></div>
-      <form class="card" data-form="post"><textarea name="body" rows="2" maxlength="500" placeholder="What's your NCTO call today?" required></textarea>
-        <div class="row between" style="margin-top:8px"><span class="muted" id="sxHint">Sign in to post</span><button class="btn">Post</button></div></form>
-      <div id="sxList" class="scroll"></div>`;
-    document.body.insertAdjacentHTML("beforeend", `<div id="sxModal" class="sx sx-modal" role="dialog" aria-modal="true"><div></div></div>`);
+    panel.innerHTML = `<button class="btn" data-act="home" style="width:100%">Open my timeline</button>`;
+    document.body.insertAdjacentHTML("beforeend", `<div id="sxHome" class="sx"><div class="wrap"></div></div><button id="sxBack" class="sx">← My timeline</button><div id="sxModal" class="sx sx-modal" role="dialog" aria-modal="true"><div></div></div>`);
+    q("#sxBack").addEventListener("click", () => { show("home"); loadFeed(); });
     // The old sandbox profile tools don't apply once real accounts are on.
     ["#savedAccountsSection", "#authTabCreate", "#createAccountForm", "#recoverAccountForm"].forEach((s) => {
       const el = q(s); (s === "#authTabCreate" ? el.parentElement : el).style.display = "none";
     });
-    [panel, q("#sxModal")].forEach((root) => {
+    [panel, q("#sxHome"), q("#sxModal")].forEach((root) => {
       root.addEventListener("click", (e) => { const el = e.target.closest("[data-act]"); if (el) act(el); else if (e.target.id === "sxModal") closeModal(); });
       root.addEventListener("submit", (e) => { e.preventDefault(); submit(e.target); });
     });
-    q('[data-tab="timeline"]').addEventListener("click", loadFeed);
-    loadFeed();
+    q('[data-tab="timeline"]').addEventListener("click", () => { show("home"); loadFeed(); });
     // Deferred: calling Supabase inside this callback can deadlock it.
     sb.auth.onAuthStateChange((_event, session) => setTimeout(() => setUser(session?.user), 0));
   }

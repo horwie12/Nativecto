@@ -52,7 +52,7 @@
   <!-- Three.js r128 & Supabase JS v2 via CDN -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="social.js?v=1"></script>
+  <script src="social.js?v=2"></script>
 
   <style>
     :root {
@@ -157,6 +157,30 @@
   </style>
 </head>
 <body class="font-sans selection:bg-emerald-500/30 selection:text-emerald-200">
+  <div id="intro" aria-hidden="true">
+    <div class="intro-mark"></div>
+    <div class="intro-name"><span>N</span><span>a</span><span>t</span><span>i</span><span>v</span><span>e</span><span>C</span><span>T</span><span>O</span></div>
+    <div class="intro-line"></div>
+  </div>
+  <style>
+    #intro{position:fixed;inset:0;z-index:100;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:radial-gradient(circle at 50% 45%,#0d2b2f,#050608 65%);transition:opacity .5s,visibility .5s;animation:introGone .5s 8s forwards}
+    #intro.done{opacity:0;visibility:hidden}
+    .intro-mark{width:74px;height:74px;border-radius:22px;background:linear-gradient(135deg,#34d399,#22d3ee);box-shadow:0 0 50px #22d3ee80;animation:introPop .8s cubic-bezier(.2,1.6,.4,1) both}
+    .intro-name{display:flex;font:700 40px 'Space Grotesk',sans-serif;color:#fff;letter-spacing:1px}
+    .intro-name span{animation:introRise .55s both}
+    .intro-name span:nth-child(2){animation-delay:.08s}.intro-name span:nth-child(3){animation-delay:.16s}.intro-name span:nth-child(4){animation-delay:.24s}.intro-name span:nth-child(5){animation-delay:.32s}.intro-name span:nth-child(6){animation-delay:.4s}
+    .intro-name span:nth-child(n+7){color:#34d399;animation-delay:.55s}
+    .intro-line{width:180px;height:3px;border-radius:3px;background:linear-gradient(90deg,#34d399,#22d3ee);transform-origin:left;animation:introLine 1.6s .5s ease both}
+    @keyframes introPop{from{transform:scale(0) rotate(-90deg)}}
+    @keyframes introRise{from{opacity:0;transform:translateY(26px)}}
+    @keyframes introLine{from{transform:scaleX(0)}}
+    @keyframes introGone{to{opacity:0;visibility:hidden}}
+    @media (prefers-reduced-motion:reduce){#intro *{animation:none!important}}
+  </style>
+  <script>
+    window.NCTO_INTRO_START = Date.now();
+    window.NCTO_HIDE_INTRO = () => setTimeout(() => document.getElementById("intro").classList.add("done"), Math.max(0, 2400 - (Date.now() - window.NCTO_INTRO_START)));
+  </script>
   <!-- Full-screen Fixed 3D WebGL Canvas -->
   <canvas id="webgl-canvas" aria-label="Interactive 3D monolith wave visualization"></canvas>
   <div class="canvas-vignette" aria-hidden="true"></div>
@@ -1386,9 +1410,9 @@ create policy "messages_send_own" on public.messages for insert to authenticated
           if (!cfg.allowSandboxFallback) return showToast("Set Supabase URL & Publishable key to send real email OTP");
           return showToast(`Sandbox: enter any 6-digit code for ${email}`);
         }
-        const { error } = await supabaseClient.auth.signInWithOtp({ email, options: { shouldCreateUser: true } });
+        const { error } = await supabaseClient.auth.signInWithOtp({ email, options: { shouldCreateUser: true, emailRedirectTo: cfg.githubPagesRedirectUrl || window.location.origin + window.location.pathname } });
         if (error) return showToast(error.message || "Failed to send OTP");
-        showToast(`6-digit OTP sent to ${email}`);
+        showToast(`Check ${email} for your sign-in email`);
       });
 
       $("btnVerifyOtp").addEventListener("click", async () => {
@@ -1596,6 +1620,7 @@ create policy "messages_send_own" on public.messages for insert to authenticated
       }
 
       window.onload = async function () {
+        if (!supabaseClient || !window.NCTOSocial) window.NCTO_HIDE_INTRO();
         renderSetupStatus();
         renderTradeFeed();
         renderTimeline();
@@ -1607,6 +1632,7 @@ create policy "messages_send_own" on public.messages for insert to authenticated
           window.NCTOSocial.init({
             client: supabaseClient,
             showToast,
+            ready: window.NCTO_HIDE_INTRO,
             getAccount: getActiveAccount,
             useUser: (user) => {
               const cur = getActiveAccount();
