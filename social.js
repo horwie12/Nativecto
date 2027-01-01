@@ -292,8 +292,8 @@
       return;
     }
     home.innerHTML = `<div class="top"><span class="brand">NativeCTO</span><div class="row"><button class="ghost" data-act="refresh" aria-label="Refresh">↻</button><button class="ghost" data-act="signout">Sign out</button></div></div>
-      <div class="tray" id="sxStories"></div>
       <div class="head" id="sxHead"></div>
+      <div class="tray" id="sxStories" style="margin-top:12px;padding-bottom:0"></div>
       <div class="card"><button class="composer" data-act="compose">What's on your mind?</button>
         <form data-form="post" id="sxComposer" style="display:none"><textarea name="body" rows="4" maxlength="500" placeholder="What's on your mind?"></textarea>
           <button type="button" class="ghost" data-act="camera" style="display:block;width:100%;margin-top:8px">🎥 Record with camera</button>

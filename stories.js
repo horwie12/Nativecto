@@ -14,7 +14,8 @@
   .sx .plus{position:absolute;right:-1px;bottom:-1px;width:22px;height:22px;border-radius:50%;background:#22d3ee;color:#020617;font-weight:700;font-size:16px;line-height:22px;border:2px solid #050608}
   #sxStory,#sxCam{position:fixed;inset:0;z-index:70;background:#000;display:none;flex-direction:column}
   #sxStory .stage,#sxCam .stage{position:relative;flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
-  #sxStory img,#sxStory video,#sxCam img,#sxCam video{width:100%;height:100%;object-fit:contain}
+  #sxStory .stage img,#sxStory .stage video,#sxCam .stage img,#sxCam .stage video{width:100%;height:100%;object-fit:contain}
+  #sxStory .top .av{width:34px;height:34px;flex:none;object-fit:cover}
   #sxStory .top{position:absolute;top:calc(8px + env(safe-area-inset-top));left:10px;right:10px;z-index:2}
   #sxStory .bars{display:flex;gap:4px;margin-bottom:8px}.bars i{flex:1;height:3px;border-radius:3px;background:rgba(255,255,255,.3);overflow:hidden}
   .bars b{display:block;height:100%;width:0;background:#fff}.bars b.done{width:100%}
