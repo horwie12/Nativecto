@@ -11,7 +11,7 @@
     const s = Math.max(0, (Date.now() - new Date(d)) / 1000);
     return s < 60 ? "now" : s < 3600 ? `${Math.floor(s / 60)}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d`;
   };
-  const fail = (error) => { if (error) { console.error(error); toast(/does not exist|schema cache/i.test(error.message) ? "Run social_setup.sql in Supabase first" : error.message); } return Boolean(error); };
+  const fail = (error) => { if (error) { console.error(error); toast(/does not exist|schema cache/i.test(error.message) ? "Run the latest setup SQL file in Supabase first" : error.message); } return Boolean(error); };
 
   const CSS = `
   .sx{font-family:'Space Grotesk',sans-serif;color:#e2e8f0;font-size:13px}
@@ -35,9 +35,7 @@
   #sxHome .wrap{max-width:620px;margin:0 auto;padding:0 12px 60px}
   #sxHome .top{position:sticky;top:0;z-index:2;display:flex;justify-content:space-between;align-items:center;padding:12px 0;background:rgba(5,6,8,.92)}
   #sxHome .brand{font-size:20px;font-weight:700;background:linear-gradient(90deg,#34d399,#22d3ee);-webkit-background-clip:text;background-clip:text;color:transparent}
-  #sxHome .cover{height:140px;border-radius:22px 22px 0 0;background:linear-gradient(120deg,#064e3b,#0e7490 55%,#1e1b4b)}
   #sxHome .head{text-align:center;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);border-radius:22px;padding-bottom:14px}
-  #sxHome .head .av.big{width:112px;height:112px;font-size:42px;margin:-60px auto 0;display:flex;border:4px solid #050608}
   #sxHome .composer{width:100%;text-align:left;border:1px solid rgba(255,255,255,.14);border-radius:999px;padding:12px 16px;color:#94a3b8;background:rgba(255,255,255,.05)}
   #sxHome .wallet{background:linear-gradient(90deg,#34d399,#22d3ee);color:#020617;font-weight:700;border-radius:999px;padding:8px 16px}
   #sxHome .login{margin-top:12vh;text-align:center}
@@ -49,6 +47,16 @@
   .sx .acts button{display:flex;align-items:center;gap:6px;min-width:44px;min-height:34px;transition:transform .15s,color .15s}
   .sx .acts button:active{transform:scale(1.25)}
   .sx .acts svg{width:19px;height:19px}.sx .acts .on svg{fill:currentColor}
+  .sx .cover{display:block;width:100%;height:150px;object-fit:cover;border-radius:22px 22px 0 0}
+  .sx .pfp{position:relative;display:flex;justify-content:center;margin-top:-56px}
+  .sx .pfp .av.big{width:108px;height:108px;font-size:40px;margin:0;border:4px solid var(--ring)}
+  .sx .bubble{position:absolute;bottom:100%;left:50%;margin-bottom:6px;transform:translateX(-18%);max-width:200px;overflow-wrap:anywhere;background:#fff!important;color:#0f172a!important;font-size:12px;padding:7px 12px!important;border-radius:16px;box-shadow:0 6px 20px rgba(0,0,0,.45)}
+  .sx .bubble::after{content:"";position:absolute;left:18px;bottom:-5px;width:11px;height:11px;border-radius:50%;background:#fff}
+  .sx .swatches{display:flex;gap:10px;flex-wrap:wrap;margin-top:6px}
+  .sx .swatches label{cursor:pointer;text-align:center;font-size:10px}
+  .sx .swatches input{position:absolute;opacity:0;width:1px}
+  .sx .swatches span{display:block;width:38px;height:38px;border-radius:50%;border:3px solid transparent;margin:0 auto 3px}
+  .sx .swatches input:checked+span{border-color:#fff}
   #sxBack{position:fixed;left:12px;bottom:92px;z-index:40;display:none;background:#22d3ee;color:#020617;font-weight:700;border-radius:999px;padding:12px 18px;box-shadow:0 8px 24px rgba(0,0,0,.5)}`;
 
   const avatar = (p, cls = "") => /^https:\/\//.test(p?.avatar_url || "")
@@ -59,10 +67,31 @@
     const map = new Map();
     const list = [...new Set(ids)];
     if (!list.length) return map;
-    const { data, error } = await sb.from("profiles").select("id,handle,display_name,bio,avatar_url").in("id", list);
+    const { data, error } = await sb.from("profiles").select("*").in("id", list);
     if (!fail(error)) data.forEach((p) => map.set(p.id, p));
     return map;
   }
+  // Designs shared by profiles and chats.
+  const THEMES = {
+    ocean: ["Ocean", "#22d3ee", "#064e3b", "#0e7490"],
+    sunset: ["Sunset", "#fb923c", "#7c2d12", "#be185d"],
+    galaxy: ["Galaxy", "#a78bfa", "#1e1b4b", "#6d28d9"],
+    emerald: ["Emerald", "#34d399", "#022c22", "#047857"],
+    rose: ["Rose", "#fb7185", "#4c0519", "#9f1239"],
+    gold: ["Gold", "#fbbf24", "#292524", "#a16207"],
+  };
+  const themeOf = (k) => THEMES[Object.hasOwn(THEMES, k) ? k : "ocean"];
+  const liveStatus = (p) => (p?.status_text && Date.now() - new Date(p.status_at) < 86400000 ? p.status_text : "");
+
+  // Banner, status bubble and picture, laid out like a TikTok profile.
+  function profileTop(p, mine) {
+    const [, accent, dark, mid] = themeOf(p.theme), status = liveStatus(p);
+    const banner = /^https:\/\//.test(p.banner_url || "") ? `<img class="cover" src="${esc(p.banner_url)}" alt="">` : `<div class="cover" style="background:linear-gradient(120deg,${dark},${mid} 60%,${accent})"></div>`;
+    const bubble = mine ? `<button class="bubble" data-act="status">${status ? esc(status) : "+ Add status"}</button>` : status ? `<div class="bubble">${esc(status)}</div>` : "";
+    return `${banner}<div class="pfp" style="--ring:${accent}">${bubble}${avatar(p, "big")}</div>`;
+  }
+  const headStyle = (p) => { const [, accent, dark] = themeOf(p.theme); return `background:linear-gradient(180deg,${dark}66,rgba(255,255,255,.03));border-color:${accent}55`; };
+
   const nameOf = (p) => p || { display_name: "Member", handle: "member" };
 
   function requireProfile() {
@@ -195,7 +224,8 @@
   function renderHead(followers) {
     const acc = app.getAccount();
     const p = myProfile || { display_name: acc.displayName };
-    q("#sxHead").innerHTML = `<div class="cover"></div>${avatar(p, "big")}
+    q("#sxHead").style.cssText = headStyle(p);
+    q("#sxHead").innerHTML = `${profileTop(p, Boolean(myProfile))}
       <h2 style="margin:8px 0 0;font-size:22px">${esc(p.display_name)}</h2>
       <div class="muted">${myProfile ? "@" + esc(myProfile.handle) : "Profile not created yet"}</div>
       <div class="body" style="padding:0 14px">${esc(myProfile?.bio)}</div>
@@ -272,7 +302,7 @@
     showModal(`
       <div class="row between"><button class="ghost" data-act="${list ? "profile" : "close"}" data-id="${esc(id)}">${list ? "← Back" : "Close"}</button>
         ${mine ? `<button class="btn" data-act="edit">Edit profile</button>` : `<div class="row"><button class="ghost" data-act="message" data-id="${esc(id)}">Message</button><button class="btn" data-act="follow" data-id="${esc(id)}">${following.has(id) ? "Following ✓" : "Follow"}</button></div>`}</div>
-      <div style="text-align:center;margin-top:8px"><div style="display:inline-block">${avatar(p, "big")}</div>
+      <div class="head" style="text-align:center;margin-top:10px;border:1px solid;border-radius:22px;padding-bottom:12px;${headStyle(p)}">${profileTop(p, false)}
         <h2 style="margin:8px 0 0;font-size:19px">${esc(p.display_name)}</h2><div class="muted">@${esc(p.handle)}</div>
         <div class="body">${esc(p.bio)}</div>
         <div class="row" style="justify-content:center;gap:22px"><button data-act="list" data-id="${esc(id)}" data-list="following"><b>${follows.length}</b> Following</button><button data-act="list" data-id="${esc(id)}" data-list="followers"><b>${followers.length}</b> Followers</button></div>
@@ -286,6 +316,9 @@
     showModal(`
       <div class="row between"><h2 style="margin:0;font-size:18px">${myProfile ? "Edit profile" : "Create your profile"}</h2><button class="ghost" data-act="close">Close</button></div>
       <form data-form="profile">
+        <label style="display:block;margin-top:14px">Banner<input type="file" name="banner" accept="image/*"></label>
+        <label style="display:block;margin-top:10px">Status (shows for 24 hours)<input name="status_text" maxlength="60" value="${esc(liveStatus(p))}" placeholder="What are you up to?"></label>
+        <div style="margin-top:10px">Profile design<div class="swatches">${Object.entries(THEMES).map(([k, [label, accent, dark, mid]]) => `<label><input type="radio" name="theme" value="${k}" ${(Object.hasOwn(THEMES, p.theme) ? p.theme : "ocean") === k ? "checked" : ""}><span style="background:linear-gradient(135deg,${dark},${mid},${accent})"></span>${label}</label>`).join("")}</div></div>
         <div class="row" style="margin-top:14px;gap:14px">${avatar(p, "big")}<label style="flex:1">Profile picture<input type="file" name="photo" accept="image/*"></label></div>
         <label style="display:block;margin-top:10px">Name<input name="display_name" maxlength="40" required value="${esc(p.display_name)}"></label>
         <label style="display:block;margin-top:10px">Handle<input name="handle" minlength="3" maxlength="20" pattern="[A-Za-z0-9_]{3,20}" required value="${esc(p.handle)}"></label>
@@ -304,6 +337,14 @@
     return new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.85));
   }
 
+  async function bannerJpeg(file) {
+    const img = await createImageBitmap(file), c = document.createElement("canvas");
+    c.width = 1200; c.height = 500;
+    const k = Math.max(c.width / img.width, c.height / img.height);
+    c.getContext("2d").drawImage(img, (c.width - img.width * k) / 2, (c.height - img.height * k) / 2, img.width * k, img.height * k);
+    return new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.85));
+  }
+
   async function saveProfile(form) {
     const handle = form.handle.value.trim().toLowerCase();
     const row = { id: me.id, handle, username: handle, display_name: form.display_name.value.trim(), bio: form.bio.value.trim(), updated_at: new Date().toISOString() };
@@ -317,6 +358,18 @@
       if (fail(up.error)) return;
       row.avatar_url = sb.storage.from("avatars").getPublicUrl(path).data.publicUrl;
     }
+    const banner = form.banner.files[0];
+    if (banner) {
+      let blob;
+      try { blob = await bannerJpeg(banner); } catch (e) { return toast("That banner could not be read. Try a JPG or PNG."); }
+      const path = `${me.id}/banner-${Date.now()}.jpg`;
+      const up = await sb.storage.from("avatars").upload(path, blob, { contentType: "image/jpeg" });
+      if (fail(up.error)) return;
+      row.banner_url = sb.storage.from("avatars").getPublicUrl(path).data.publicUrl;
+    }
+    row.theme = form.theme.value;
+    const status = form.status_text.value.trim();
+    if (status !== liveStatus(myProfile)) Object.assign(row, { status_text: status, status_at: new Date().toISOString() });
     const { error } = await sb.from("profiles").upsert(row);
     if (error && error.code === "23505") return toast("That handle is taken");
     if (fail(error)) return;
@@ -392,6 +445,7 @@
     if (!requireProfile()) return;
     if (a === "mine") return openProfile(me.id);
     if (a === "edit") return openEditor();
+    if (a === "status") { openEditor(); return q("#sxModal [name=status_text]").focus(); }
     let res;
     if (a === "like") res = el.dataset.on ? await sb.from("post_likes").delete().eq("post_id", id).eq("user_id", me.id) : await sb.from("post_likes").insert({ post_id: id, user_id: me.id });
     else if (a === "share") res = el.dataset.on ? await sb.from("posts").delete().eq("repost_of", id).eq("author_id", me.id) : await sb.from("posts").insert({ author_id: me.id, body: "", repost_of: id });
@@ -444,7 +498,7 @@
     q("#sxBack").addEventListener("click", () => goHome(filter));
     window.NCTOExtras.init({
       sb: () => sb, me: () => me, esc, toast, fail, avatar, profilesById, closeModal, show, goHome, compose, page, requireProfile,
-      following: () => [...following], applyWallet: app.applyWallet, nctoPrice: app.nctoPrice,
+      themes: THEMES, themeOf, following: () => [...following], applyWallet: app.applyWallet, nctoPrice: app.nctoPrice,
     });
     // The old sandbox profile tools don't apply once real accounts are on.
     ["#savedAccountsSection", "#authTabCreate", "#createAccountForm", "#recoverAccountForm"].forEach((s) => {

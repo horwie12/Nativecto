@@ -2,7 +2,7 @@
 (function () {
   "use strict";
   const COINS = { btc: ["Bitcoin", "bitcoin", "#f7931a"], eth: ["Ethereum", "ethereum", "#8c8cf7"], sol: ["Solana", "solana", "#14f195"], bnb: ["BNB", "binancecoin", "#f3ba2f"], doge: ["Dogecoin", "dogecoin", "#c2a633"] };
-  let s, prices = {}, peer = null, timer = null, myKey = null, myKeyOwner = null;
+  let s, prices = {}, peer = null, timer = null, watch = null, known = null, myKey = null, myKeyOwner = null;
   const q = (x) => document.querySelector(x);
   const num = (n, d = 6) => Number(n || 0).toLocaleString("en-US", { maximumFractionDigits: d });
 
@@ -14,7 +14,16 @@
   #sxHome .wrap{padding-bottom:110px}
   .sx select{width:100%;font:inherit;color:#fff;background:#0b1018;border:1px solid rgba(255,255,255,.15);border-radius:12px;padding:9px 12px}
   .sx .msg{max-width:80%;padding:8px 12px;border-radius:18px;margin-top:6px;overflow-wrap:anywhere;white-space:pre-wrap;background:rgba(255,255,255,.08)}
-  .sx .msg.me{margin-left:auto;background:#0e7490}
+  .sx .msg.me{margin-left:auto;background:var(--mine,#0e7490)}
+  .sx .msg{width:fit-content}
+  .sx .stamp{display:block;font-size:10px;opacity:.7;text-align:right;margin-top:3px;font-family:'JetBrains Mono',monospace}
+  .sx .day{text-align:center;font-size:11px;color:#94a3b8;margin:14px 0 4px}
+  #sxThread{border-radius:22px;padding:4px 10px 10px;min-height:46vh;background:var(--chat,transparent)}
+  #sxTyping{font-size:12px;color:#cbd5e1;height:18px;margin-top:4px;font-style:italic}
+  .sx .badge{display:inline-block;min-width:18px;padding:0 5px;border-radius:999px;background:#f43f5e;color:#fff;font-size:11px;font-weight:700;line-height:18px;text-align:center}
+  #sxNav button{position:relative}#sxNav .badge{position:absolute;top:0;left:54%}
+  #sxPop{position:fixed;left:50%;transform:translateX(-50%);top:calc(12px + env(safe-area-inset-top));z-index:60;width:min(520px,92vw);display:none;text-align:left;padding:12px 16px!important;border-radius:20px;background:rgba(30,41,59,.92)!important;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid rgba(255,255,255,.2)!important;box-shadow:0 12px 40px rgba(0,0,0,.6);animation:sxDrop .35s ease}
+  @keyframes sxDrop{from{transform:translate(-50%,-140%)}}
   .sx .coin{width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:11px;color:#020617}`;
 
   const icon = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
@@ -27,7 +36,7 @@
   ];
 
   function select(tab) { document.querySelectorAll("#sxNav button").forEach((b) => b.classList.toggle("sel", b.dataset.nav === tab)); }
-  function stopChat() { clearInterval(timer); timer = null; peer = null; }
+  function stopChat() { clearTimeout(timer); timer = null; peer = null; }
 
   async function nav(tab) {
     if (!s.me()) return;
@@ -130,6 +139,63 @@
       };
     });
   }
+  const clock = (d) => new Date(d).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  function dayLabel(d) {
+    const date = new Date(d), today = new Date(), yesterday = new Date(Date.now() - 86400000);
+    if (date.toDateString() === today.toDateString()) return "Today";
+    if (date.toDateString() === yesterday.toDateString()) return "Yesterday";
+    return date.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+  }
+  async function sharedKey(jwk) {
+    const theirs = await crypto.subtle.importKey("jwk", jwk, { name: "ECDH", namedCurve: "P-256" }, false, []);
+    return crypto.subtle.deriveKey({ name: "ECDH", public: theirs }, myKey, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  }
+  async function decrypt(m, key) {
+    try {
+      return dec.decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: un64(m.iv), additionalData: enc.encode(m.sender_id + m.recipient_id) }, key, un64(m.ciphertext)));
+    } catch (e) { return null; }
+  }
+  const pairOf = (other) => { const [a, b] = [s.me().id, other].sort(); return { a, b }; };
+
+  /* ---------- New-message watcher: badge, pop-up, chat list ---------- */
+  function badge(n) {
+    const button = q('#sxNav [data-nav="chat"]');
+    button.querySelector(".badge")?.remove();
+    if (n) button.insertAdjacentHTML("beforeend", `<span class="badge">${n > 99 ? "99+" : n}</span>`);
+    document.title = document.title.replace(/^\(\d+\+?\) /, "");
+    if (n) document.title = `(${n}) ${document.title}`;
+  }
+
+  async function check() {
+    const me = s.me();
+    if (!me) return;
+    const { data, error } = await s.sb().from("dm").select("*").eq("recipient_id", me.id).is("read_at", null).order("created_at", { ascending: false }).limit(200);
+    if (error || s.me()?.id !== me.id) return;
+    // The open conversation is about to be marked as seen, so don't count it.
+    const open = peer && document.visibilityState === "visible" ? peer.id : null;
+    const unread = data.filter((m) => m.sender_id !== open);
+    badge(unread.length);
+    const fresh = known ? unread.filter((m) => !known.has(m.id)) : [];
+    const first = !known;
+    known = new Set([...(known || []), ...data.map((m) => m.id)]);
+    if (fresh.length) pop(fresh[0], fresh.length);
+    if ((fresh.length || first) && q("#sxChatList")) openChats();
+  }
+
+  async function pop(m, count) {
+    const [people, k] = await Promise.all([s.profilesById([m.sender_id]), s.sb().from("chat_keys").select("public_key").eq("user_id", m.sender_id).maybeSingle()]);
+    const p = people.get(m.sender_id) || { display_name: "Member" };
+    let text = null;
+    if (myKey && k.data) text = await decrypt(m, await sharedKey(k.data.public_key));
+    const box = q("#sxPop");
+    box.dataset.id = m.sender_id;
+    box.innerHTML = `<div class="row">${s.avatar(p)}<span style="min-width:0"><b>${s.esc(p.display_name)}</b>${count > 1 ? ` <span class="badge">${count}</span>` : ""}<br>${s.esc(text ? text.slice(0, 80) : "🔒 Sent you a message")}</span></div>`;
+    box.style.display = "block";
+    navigator.vibrate?.(150);
+    clearTimeout(box.hideTimer);
+    box.hideTimer = setTimeout(() => (box.style.display = "none"), 6000);
+  }
+
   const importPrivate = (jwk) => crypto.subtle.importKey("jwk", jwk, { name: "ECDH", namedCurve: "P-256" }, false, ["deriveKey"]);
   async function lockKey(pass, salt) {
     const base = await crypto.subtle.importKey("raw", enc.encode(pass), "PBKDF2", false, ["deriveKey"]);
@@ -185,62 +251,98 @@
     stopChat();
     if (!(await unlocked())) return;
     const sb = s.sb(), id = s.me().id;
-    const { data, error } = await sb.from("dm").select("sender_id,recipient_id,created_at").order("created_at", { ascending: false }).limit(200);
+    const { data, error } = await sb.from("dm").select("sender_id,recipient_id,created_at,read_at").order("created_at", { ascending: false }).limit(200);
     if (s.fail(error)) return;
-    const recent = data.map((m) => (m.sender_id === id ? m.recipient_id : m.sender_id));
-    const ids = [...new Set([...recent, ...s.following()])];
+    const last = new Map(), unread = {};
+    data.forEach((m) => {
+      const other = m.sender_id === id ? m.recipient_id : m.sender_id;
+      if (!last.has(other)) last.set(other, m.created_at);
+      if (m.recipient_id === id && !m.read_at) unread[other] = (unread[other] || 0) + 1;
+    });
+    const ids = [...new Set([...last.keys(), ...s.following()])];
     const people = await s.profilesById(ids);
-    page(`<div class="card"><b>Messages</b><div class="muted">🔒 End-to-end encrypted</div></div>
-      ${ids.map((x) => { const p = people.get(x); return p ? `<button class="row card" style="width:100%" data-x="thread" data-id="${s.esc(x)}">${s.avatar(p)}<span style="text-align:left"><b>${s.esc(p.display_name)}</b><br><span class="muted">@${s.esc(p.handle)}</span></span></button>` : ""; }).join("") || `<div class="card muted">Follow someone, or open their profile and tap Message.</div>`}`);
+    const when = (d) => (dayLabel(d) === "Today" ? clock(d) : dayLabel(d));
+    page(`<div class="card" id="sxChatList"><b>Messages</b><div class="muted">🔒 End-to-end encrypted</div></div>
+      ${ids.map((x) => { const p = people.get(x); return p ? `<button class="row between card" style="width:100%" data-x="thread" data-id="${s.esc(x)}"><span class="row">${s.avatar(p)}<span style="text-align:left"><b>${s.esc(p.display_name)}</b><br><span class="muted">@${s.esc(p.handle)}</span></span></span><span style="text-align:right"><span class="muted">${last.has(x) ? s.esc(when(last.get(x))) : ""}</span><br>${unread[x] ? `<span class="badge">${unread[x]}</span>` : ""}</span></button>` : ""; }).join("") || `<div class="card muted">Follow someone, or open their profile and tap Message.</div>`}`);
+  }
+
+  function applyTheme(name) {
+    const box = q("#sxThread");
+    if (!box) return;
+    const [, , dark, mid] = s.themeOf(name);
+    box.style.setProperty("--mine", mid);
+    box.style.setProperty("--chat", `linear-gradient(160deg,${dark}cc,rgba(0,0,0,.25))`);
   }
 
   async function openThread(id) {
     stopChat(); select("chat"); s.closeModal(); s.show("home");
+    q("#sxPop").style.display = "none";
     if (!(await unlocked())) return;
     const sb = s.sb();
     const [k, people] = await Promise.all([sb.from("chat_keys").select("public_key").eq("user_id", id).maybeSingle(), s.profilesById([id])]);
     const p = people.get(id) || { display_name: "Member", handle: "member" };
     if (s.fail(k.error)) return;
     if (!k.data) return page(`<div class="card">${s.esc(p.display_name)} has not turned on chat yet. Ask them to open the Chat tab once.</div>`);
-    const theirs = await crypto.subtle.importKey("jwk", k.data.public_key, { name: "ECDH", namedCurve: "P-256" }, false, []);
-    const key = await crypto.subtle.deriveKey({ name: "ECDH", public: theirs }, myKey, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
-    peer = { id, key, seen: "" };
-    page(`<div class="card row"><button class="ghost" data-x="chats">←</button>${s.avatar(p)}<span><b>${s.esc(p.display_name)}</b><br><span class="muted">🔒 End-to-end encrypted</span></span></div>
-      <div id="sxMsgs" style="min-height:40vh"></div>
+    const t = (peer = { id, key: await sharedKey(k.data.public_key), seen: "", count: 0, typedAt: 0 });
+    page(`<div class="card row between"><span class="row"><button class="ghost" data-x="chats">←</button>${s.avatar(p)}<span><b>${s.esc(p.display_name)}</b><br><span class="muted">🔒 End-to-end encrypted</span></span></span><button class="ghost" data-x="designs" aria-label="Chat design">🎨</button></div>
+      <div class="card" id="sxDesigns" style="display:none">Design for this chat<div class="row" style="flex-wrap:wrap;margin-top:8px">${Object.entries(s.themes).map(([key, [label, accent, , mid]]) => `<button class="ghost" data-x="design" data-id="${key}" style="background:${mid};border-color:${accent}">${label}</button>`).join("")}</div></div>
+      <div id="sxThread"><div id="sxMsgs"></div><div id="sxTyping"></div></div>
       <form class="row card" data-xform="message"><input name="text" maxlength="1000" placeholder="Message…" autocomplete="off" required><button class="btn">Send</button></form>`);
-    await loadMessages();
-    timer = setInterval(loadMessages, 4000);
+    await tick();
+    const loop = async () => { if (peer !== t) return; await tick(); timer = setTimeout(loop, 2000); };
+    if (peer === t) timer = setTimeout(loop, 2000);
+  }
+
+  // One round of the open conversation: messages, receipts, typing and design.
+  async function tick() {
+    const t = peer;
+    if (!t || !q("#sxMsgs") || !s.me()) return stopChat();
+    const sb = s.sb(), pair = pairOf(t.id);
+    const [, typing, design] = await Promise.all([
+      loadMessages(),
+      sb.rpc("peer_typing", { p_peer: t.id }),
+      sb.from("chat_themes").select("theme").eq("a", pair.a).eq("b", pair.b).maybeSingle(),
+    ]);
+    if (peer !== t || !q("#sxTyping")) return;
+    q("#sxTyping").textContent = typing.data === true ? "typing…" : "";
+    applyTheme(design.data?.theme);
   }
 
   async function loadMessages() {
     const t = peer, box = q("#sxMsgs");
-    if (!t || !box || !s.me()) return stopChat();
+    if (!t || !box || !s.me()) return;
     const me = s.me().id;
     const { data, error } = await s.sb().from("dm").select("*").in("sender_id", [me, t.id]).in("recipient_id", [me, t.id]).order("created_at", { ascending: false }).limit(100);
     if (error || peer !== t) return;
-    const stamp = data.length ? data[0].id : "none";
-    if (stamp === t.seen) return;
+    if (document.visibilityState === "visible" && data.some((m) => m.recipient_id === me && !m.read_at)) s.sb().rpc("mark_read", { p_sender: t.id }).then(() => check());
+    const stamp = data.map((m) => m.id + (m.read_at ? "r" : "")).join();
+    if (stamp === t.seen && box.innerHTML) return;
     t.seen = stamp;
-    const out = await Promise.all(data.reverse().map(async (m) => {
-      let text = "🔒 Can't decrypt this message";
-      try {
-        text = dec.decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: un64(m.iv), additionalData: enc.encode(m.sender_id + m.recipient_id) }, t.key, un64(m.ciphertext)));
-      } catch (e) {}
-      return `<div class="msg ${m.sender_id === me ? "me" : ""}">${s.esc(text)}</div>`;
-    }));
+    const list = data.reverse();
+    let day = "";
+    const out = await Promise.all(list.map(async (m) => ({ m, text: (await decrypt(m, t.key)) ?? "🔒 Can't decrypt this message" })));
     if (peer !== t) return;
-    box.innerHTML = out.join("") || `<div class="muted" style="text-align:center;margin-top:20px">Say hello.</div>`;
-    q("#sxHome").scrollTop = q("#sxHome").scrollHeight;
+    box.innerHTML = out.map(({ m, text }) => {
+      const label = dayLabel(m.created_at), separator = label !== day ? `<div class="day">${s.esc((day = label))}</div>` : "";
+      const mine = m.sender_id === me;
+      return `${separator}<div class="msg ${mine ? "me" : ""}">${s.esc(text)}<span class="stamp">${clock(m.created_at)}${mine ? (m.read_at ? " · ✓✓ Seen" : " · ✓ Sent") : ""}</span></div>`;
+    }).join("") || `<div class="muted" style="text-align:center;padding-top:20px">Say hello.</div>`;
+    // Scroll down for new messages only, not when a receipt changes.
+    if (list.length !== t.count) q("#sxHome").scrollTop = q("#sxHome").scrollHeight;
+    t.count = list.length;
   }
 
   async function sendMessage(form) {
     const t = peer, text = form.text.value.trim();
     if (!t || !text) return;
     const me = s.me().id, iv = crypto.getRandomValues(new Uint8Array(12));
+    form.reset();
+    q("#sxMsgs").insertAdjacentHTML("beforeend", `<div class="msg me">${s.esc(text)}<span class="stamp">Sending…</span></div>`);
     const cipher = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: enc.encode(me + t.id) }, t.key, enc.encode(text));
     const { error } = await s.sb().from("dm").insert({ sender_id: me, recipient_id: t.id, iv: b64(iv), ciphertext: b64(cipher) });
-    if (s.fail(error)) return;
-    form.reset();
+    t.seen = ""; t.typedAt = 0;
+    if (s.fail(error)) form.text.value = text;
+    else s.sb().rpc("set_typing", { p_peer: t.id, p_on: false }).then(() => {});
     loadMessages();
   }
 
@@ -248,6 +350,14 @@
     s = api;
     document.head.insertAdjacentHTML("beforeend", `<style>${CSS}</style>`);
     document.body.insertAdjacentHTML("beforeend", `<nav id="sxNav" class="sx" style="display:none">${NAV.map(([k, label, d]) => `<button data-nav="${k}">${icon(d)}${label}</button>`).join("")}</nav>`);
+    document.body.insertAdjacentHTML("beforeend", `<button id="sxPop" class="sx"></button>`);
+    q("#sxPop").addEventListener("click", (e) => { const id = e.currentTarget.dataset.id; if (s.requireProfile()) openThread(id); });
+    document.addEventListener("input", (e) => {
+      const t = peer;
+      if (!t || e.target.closest("form")?.dataset.xform !== "message" || Date.now() - t.typedAt < 2000) return;
+      t.typedAt = Date.now();
+      s.sb().rpc("set_typing", { p_peer: t.id, p_on: Boolean(e.target.value) }).then(() => {});
+    });
     q("#sxNav").addEventListener("click", (e) => { const b = e.target.closest("[data-nav]"); if (b) nav(b.dataset.nav); });
     document.addEventListener("click", (e) => {
       const el = e.target.closest("[data-x]");
@@ -256,6 +366,12 @@
       if (a === "terminal") { stopChat(); s.show("wallet"); }
       else if (a === "chats") openChats();
       else if (a === "thread") openThread(el.dataset.id);
+      else if (a === "designs") q("#sxDesigns").style.display = q("#sxDesigns").style.display === "none" ? "block" : "none";
+      else if (a === "design" && peer) {
+        applyTheme(el.dataset.id);
+        q("#sxDesigns").style.display = "none";
+        s.sb().from("chat_themes").upsert({ ...pairOf(peer.id), theme: el.dataset.id }).then((r) => s.fail(r.error));
+      }
       else if (a === "reset" && confirm("Old messages will become unreadable. Continue?")) {
         page(`<form class="card" data-xform="newkey"><b>New chat password</b><input name="pass" type="password" minlength="8" required style="margin-top:8px"><button class="btn" style="width:100%;margin-top:8px">Save</button></form>`);
       }
@@ -273,6 +389,9 @@
 
   function userChanged(user) {
     stopChat();
+    clearInterval(watch); known = null; badge(0);
+    q("#sxPop").style.display = "none";
+    if (user) { watch = setInterval(check, 4000); setTimeout(check, 500); }
     if (!user || user.id !== myKeyOwner) myKey = null;
     q("#sxNav").style.display = user ? "flex" : "none";
     select("home");
