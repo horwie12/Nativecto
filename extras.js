@@ -18,7 +18,11 @@
   .sx .msg{width:fit-content}
   .sx .stamp{display:block;font-size:10px;opacity:.7;text-align:right;margin-top:3px;font-family:'JetBrains Mono',monospace}
   .sx .day{text-align:center;font-size:11px;color:#94a3b8;margin:14px 0 4px}
-  #sxThread{border-radius:22px;padding:4px 10px 10px;min-height:46vh;background:var(--chat,transparent)}
+  #sxThread{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;border-radius:22px;padding:4px 10px 10px;background:var(--chat,transparent)}
+  #sxHome.chatting{overflow:hidden}
+  #sxHome.chatting .wrap{height:100%;box-sizing:border-box;display:flex;flex-direction:column;padding:env(safe-area-inset-top) 8px calc(8px + env(safe-area-inset-bottom))}
+  #sxHome.chatting .wrap>.card{flex:none;margin:8px 0 0}
+  #sxHome.chatting #sxThread{margin-top:8px}
   #sxTyping{font-size:12px;color:#cbd5e1;height:18px;margin-top:4px;font-style:italic}
   .sx .badge{display:inline-block;min-width:18px;padding:0 5px;border-radius:999px;background:#f43f5e;color:#fff;font-size:11px;font-weight:700;line-height:18px;text-align:center}
   #sxNav button{position:relative}#sxNav .badge{position:absolute;top:0;left:54%}
@@ -36,7 +40,27 @@
   ];
 
   function select(tab) { document.querySelectorAll("#sxNav button").forEach((b) => b.classList.toggle("sel", b.dataset.nav === tab)); }
-  function stopChat() { clearTimeout(timer); timer = null; peer = null; }
+  function stopChat() { clearTimeout(timer); timer = null; peer = null; fullScreen(false); }
+  // An open conversation takes the whole screen, with the message box at the bottom.
+  function fullScreen(on) {
+    const home = q("#sxHome");
+    if (!home) return;
+    home.classList.toggle("chatting", on);
+    home.style.height = home.style.bottom = "";
+    const nav = q("#sxNav");
+    if (on) { nav.style.display = "none"; fit(); }
+    else if (s.me()) nav.style.display = "flex";
+  }
+  // Keep the message box above the phone keyboard.
+  function fit() {
+    const home = q("#sxHome"), vv = window.visualViewport;
+    if (!vv || !home.classList.contains("chatting")) return;
+    home.style.height = `${vv.height}px`;
+    home.style.bottom = "auto";
+    window.scrollTo(0, 0);
+    const thread = q("#sxThread");
+    if (thread) thread.scrollTop = thread.scrollHeight;
+  }
 
   async function nav(tab) {
     if (!s.me()) return;
@@ -288,6 +312,7 @@
       <div class="card" id="sxDesigns" style="display:none">Design for this chat<div class="row" style="flex-wrap:wrap;margin-top:8px">${Object.entries(s.themes).map(([key, [label, accent, , mid]]) => `<button class="ghost" data-x="design" data-id="${key}" style="background:${mid};border-color:${accent}">${label}</button>`).join("")}</div></div>
       <div id="sxThread"><div id="sxMsgs"></div><div id="sxTyping"></div></div>
       <form class="row card" data-xform="message"><input name="text" maxlength="1000" placeholder="Message…" autocomplete="off" required><button class="btn">Send</button></form>`);
+    fullScreen(true);
     await tick();
     const loop = async () => { if (peer !== t) return; await tick(); timer = setTimeout(loop, 2000); };
     if (peer === t) timer = setTimeout(loop, 2000);
@@ -328,7 +353,7 @@
       return `${separator}<div class="msg ${mine ? "me" : ""}">${s.esc(text)}<span class="stamp">${clock(m.created_at)}${mine ? (m.read_at ? " · ✓✓ Seen" : " · ✓ Sent") : ""}</span></div>`;
     }).join("") || `<div class="muted" style="text-align:center;padding-top:20px">Say hello.</div>`;
     // Scroll down for new messages only, not when a receipt changes.
-    if (list.length !== t.count) q("#sxHome").scrollTop = q("#sxHome").scrollHeight;
+    if (list.length !== t.count) q("#sxThread").scrollTop = q("#sxThread").scrollHeight;
     t.count = list.length;
   }
 
@@ -351,6 +376,7 @@
     document.head.insertAdjacentHTML("beforeend", `<style>${CSS}</style>`);
     document.body.insertAdjacentHTML("beforeend", `<nav id="sxNav" class="sx" style="display:none">${NAV.map(([k, label, d]) => `<button data-nav="${k}">${icon(d)}${label}</button>`).join("")}</nav>`);
     document.body.insertAdjacentHTML("beforeend", `<button id="sxPop" class="sx"></button>`);
+    window.visualViewport?.addEventListener("resize", fit);
     q("#sxPop").addEventListener("click", (e) => { const id = e.currentTarget.dataset.id; if (s.requireProfile()) openThread(id); });
     document.addEventListener("input", (e) => {
       const t = peer;
@@ -389,6 +415,7 @@
 
   function userChanged(user) {
     stopChat();
+    if (!user) q("#sxNav").style.display = "none";
     clearInterval(watch); known = null; badge(0);
     q("#sxPop").style.display = "none";
     if (user) { watch = setInterval(check, 4000); setTimeout(check, 500); }
