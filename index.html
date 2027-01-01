@@ -1,0 +1,1106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NativeCTO (NCTO) — 3D Real-Time Trading Terminal</title>
+
+  <!-- Google Fonts: Space Grotesk + JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+
+  <!-- Tailwind CSS via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Space Grotesk"', 'system-ui', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace'],
+          },
+          colors: {
+            obsidian: '#050608',
+            emerald: {
+              450: '#10b981',
+            },
+          },
+        },
+      },
+    };
+  </script>
+
+  <!-- Three.js r128 via CDN -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+  <style>
+    :root {
+      color-scheme: dark;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      min-height: 100%;
+      background-color: #050608;
+      color: #f8fafc;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    #webgl-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 0;
+      display: block;
+      cursor: grab;
+      touch-action: none;
+    }
+
+    #webgl-canvas:active {
+      cursor: grabbing;
+    }
+
+    /* Subtle dark vignette overlay so glass UI stays ultra legible */
+    .canvas-vignette {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      background:
+        radial-gradient(circle at 50% 45%, rgba(5, 6, 8, 0.08) 0%, rgba(5, 6, 8, 0.58) 72%, rgba(5, 6, 8, 0.92) 100%),
+        linear-gradient(180deg, rgba(5, 6, 8, 0.55) 0%, rgba(5, 6, 8, 0.08) 28%, rgba(5, 6, 8, 0.25) 75%, rgba(5, 6, 8, 0.78) 100%);
+    }
+
+    .glass-panel {
+      background: rgba(9, 12, 18, 0.68);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid rgba(255, 255, 255, 0.11);
+      box-shadow:
+        0 20px 50px rgba(0, 0, 0, 0.55),
+        inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    }
+
+    .glass-pill {
+      background: rgba(10, 14, 22, 0.74);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+
+    .num-input::-webkit-outer-spin-button,
+    .num-input::-webkit-inner-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+    .num-input {
+      -moz-appearance: textfield;
+    }
+
+    /* Custom subtle scrollbar for trade feed */
+    .feed-scroll::-webkit-scrollbar {
+      width: 4px;
+    }
+    .feed-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .feed-scroll::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.16);
+      border-radius: 999px;
+    }
+
+    @keyframes pulseDot {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.35); opacity: 0.65; }
+    }
+    .live-dot {
+      animation: pulseDot 1.8s ease-in-out infinite;
+    }
+
+    .toast-enter {
+      transform: translateY(0);
+      opacity: 1;
+    }
+  </style>
+</head>
+<body class="font-sans selection:bg-emerald-500/30 selection:text-emerald-200">
+  <!-- Full-screen Fixed 3D WebGL Canvas -->
+  <canvas id="webgl-canvas" aria-label="Interactive 3D monolith wave visualization"></canvas>
+  <div class="canvas-vignette" aria-hidden="true"></div>
+
+  <!-- Main Overlay HUD -->
+  <div class="relative z-10 min-h-screen flex flex-col justify-between pointer-events-none">
+    <!-- FLOATING TOP GLASSMORPHIC NAVIGATION BAR -->
+    <header class="w-full px-4 sm:px-6 pt-4 pointer-events-auto">
+      <div class="glass-pill max-w-7xl mx-auto rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+        <!-- Brand & Pair Badge -->
+        <div class="flex items-center gap-3">
+          <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-400/20 via-cyan-400/15 to-slate-800/80 border border-white/15 flex items-center justify-center shadow-inner">
+            <svg class="w-5 h-5 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
+              <polygon points="12 2 22 8.5 22 15.5 12 22 2 15.5 2 8.5 12 2" />
+              <path d="M12 22V12" />
+              <path d="M22 8.5L12 12 2 8.5" />
+            </svg>
+          </div>
+          <div class="leading-tight">
+            <div class="flex items-center gap-2">
+              <span class="font-bold tracking-tight text-white text-base">NativeCTO</span>
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold tracking-wider bg-white/10 text-cyan-300 border border-white/10">
+                NCTO / USDT
+              </span>
+            </div>
+            <div class="flex items-center gap-1.5 text-[11px] text-slate-400">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 live-dot"></span>
+              <span>03 Real-Time Engine</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Live Market Ticker Metrics -->
+        <div class="hidden md:flex items-center gap-6 font-mono text-xs">
+          <div>
+            <div class="text-[10px] uppercase tracking-wider text-slate-400 font-sans">Live Price</div>
+            <div id="navPrice" class="text-sm font-semibold text-white">$0.4200</div>
+          </div>
+          <div>
+            <div class="text-[10px] uppercase tracking-wider text-slate-400 font-sans">24h Change</div>
+            <div id="navChange" class="text-sm font-semibold text-emerald-400">+0.00%</div>
+          </div>
+          <div>
+            <div class="text-[10px] uppercase tracking-wider text-slate-400 font-sans">24h Volume</div>
+            <div id="navVolume" class="text-sm font-medium text-slate-200">$14.2M</div>
+          </div>
+          <div>
+            <div class="text-[10px] uppercase tracking-wider text-slate-400 font-sans">Market Cap</div>
+            <div id="navMcap" class="text-sm font-medium text-slate-200">$42.0M</div>
+          </div>
+        </div>
+
+        <!-- Simulated Wallet Badge -->
+        <div class="flex items-center gap-2.5 ml-auto md:ml-0">
+          <div class="rounded-xl bg-white/5 border border-white/10 px-3 py-1.5 flex items-center gap-3 font-mono text-xs">
+            <div>
+              <span class="text-slate-400">USDT:</span>
+              <span id="navUsdt" class="text-white font-semibold ml-1">$10,000.00</span>
+            </div>
+            <div class="w-px h-3.5 bg-white/15"></div>
+            <div>
+              <span class="text-slate-400">NCTO:</span>
+              <span id="navNcto" class="text-cyan-300 font-semibold ml-1">0.00</span>
+            </div>
+          </div>
+          <button
+            id="btnResetWallet"
+            type="button"
+            title="Reset simulated wallet to $10,000 USDT"
+            class="px-2.5 py-2 rounded-xl text-[11px] font-medium text-slate-300 hover:text-white bg-white/5 hover:bg-white/10 border border-white/10 transition cursor-pointer"
+          >
+            Reset
+          </button>
+        </div>
+      </div>
+
+      <!-- Compact Mobile Ticker Strip -->
+      <div class="md:hidden glass-pill max-w-7xl mx-auto mt-2 rounded-xl px-3.5 py-2 flex items-center justify-between font-mono text-[11px]">
+        <div>
+          <span class="text-slate-400 font-sans">Price </span>
+          <span id="mobPrice" class="text-white font-semibold">$0.4200</span>
+        </div>
+        <div id="mobChange" class="text-emerald-400 font-semibold">+0.00%</div>
+        <div>
+          <span class="text-slate-400 font-sans">Vol </span>
+          <span id="mobVolume" class="text-slate-200">$14.2M</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- MAIN CONTENT GRID -->
+    <main class="w-full max-w-7xl mx-auto px-4 sm:px-6 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-end lg:items-center flex-1">
+      <!-- LEFT COLUMN: Subtle Hero Typography, Portfolio Quick Stats & Sparkline -->
+      <section class="lg:col-span-7 flex flex-col gap-5 pointer-events-none">
+        <div class="max-w-xl">
+          <p class="inline-flex items-center gap-2 text-[11px] font-mono uppercase tracking-[0.2em] text-cyan-300/90 mb-3">
+            <span class="w-6 h-px bg-cyan-400/60"></span>
+            NativeCTO Market Terminal
+          </p>
+          <h1 class="text-4xl sm:text-5xl xl:text-6xl font-bold tracking-tight leading-[1.03] text-white drop-shadow-[0_10px_35px_rgba(0,0,0,0.8)]">
+            Built for real-time <span class="text-transparent bg-clip-text bg-gradient-to-r from-emerald-300 via-cyan-200 to-slate-300">conviction.</span>
+          </h1>
+          <p class="mt-3 text-sm sm:text-base text-slate-300/85 max-w-md leading-relaxed">
+            Buy the dip, hold through the wave, and sell into strength. Every fill ripples through the 3D monolith architecture in real time.
+          </p>
+        </div>
+
+        <!-- Portfolio Quick Stats + Live Price Sparkline -->
+        <div class="glass-panel rounded-2xl p-4 sm:p-5 max-w-xl pointer-events-auto">
+          <div class="grid grid-cols-3 gap-3 sm:gap-4 mb-4">
+            <div>
+              <div class="text-[11px] text-slate-400 uppercase tracking-wider">Holdings</div>
+              <div id="statHoldings" class="font-mono text-sm sm:text-base font-semibold text-white mt-0.5">0.00 NCTO</div>
+              <div id="statHoldingsValue" class="font-mono text-[11px] text-slate-400">$0.00</div>
+            </div>
+            <div>
+              <div class="text-[11px] text-slate-400 uppercase tracking-wider">Avg Entry</div>
+              <div id="statAvgEntry" class="font-mono text-sm sm:text-base font-semibold text-slate-100 mt-0.5">—</div>
+              <div class="font-mono text-[11px] text-slate-400">per NCTO</div>
+            </div>
+            <div>
+              <div class="text-[11px] text-slate-400 uppercase tracking-wider">Unrealized PnL</div>
+              <div id="statPnl" class="font-mono text-sm sm:text-base font-semibold text-slate-300 mt-0.5">$0.00</div>
+              <div id="statPnlPct" class="font-mono text-[11px] text-slate-400">0.00%</div>
+            </div>
+          </div>
+
+          <!-- Compact Live SVG Price Sparkline -->
+          <div class="rounded-xl bg-black/40 border border-white/10 p-3">
+            <div class="flex items-center justify-between text-[11px] font-mono mb-2">
+              <span class="text-slate-400">NCTO / USDT • LIVE WAVE</span>
+              <span id="sparkRange" class="text-slate-300">Low $0.4200 • High $0.4200</span>
+            </div>
+            <svg id="sparklineSvg" class="w-full h-16 overflow-visible" viewBox="0 0 320 64" preserveAspectRatio="none" aria-label="Live price sparkline chart">
+              <defs>
+                <linearGradient id="sparkGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#10b981" stop-opacity="0.35" />
+                  <stop offset="100%" stop-color="#10b981" stop-opacity="0" />
+                </linearGradient>
+              </defs>
+              <path id="sparkArea" fill="url(#sparkGrad)" d="" />
+              <path id="sparkLine" fill="none" stroke="#10b981" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" d="" />
+              <circle id="sparkDot" cx="320" cy="32" r="3.5" fill="#10b981" />
+            </svg>
+          </div>
+        </div>
+      </section>
+
+      <!-- RIGHT COLUMN: Floating Glassmorphic Trading Terminal (Buy / Hold / Sell) -->
+      <section class="lg:col-span-5 w-full max-w-md mx-auto lg:ml-auto lg:mr-0 pointer-events-auto">
+        <div class="glass-panel rounded-3xl p-5 sm:p-6">
+          <!-- Terminal Header -->
+          <div class="flex items-center justify-between mb-4">
+            <h2 class="text-base font-semibold tracking-tight text-white">Trade Terminal</h2>
+            <span class="text-[11px] font-mono text-slate-400">Drag canvas to orbit 3D</span>
+          </div>
+
+          <!-- Clear Tabs: Buy | Hold | Sell -->
+          <div class="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-black/45 border border-white/10 mb-5" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected="true"
+              data-tab="buy"
+              class="tab-btn py-2.5 rounded-xl text-xs font-semibold tracking-wide transition cursor-pointer bg-emerald-500 text-slate-950 shadow-lg shadow-emerald-500/20"
+            >
+              Buy
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected="false"
+              data-tab="hold"
+              class="tab-btn py-2.5 rounded-xl text-xs font-semibold tracking-wide transition cursor-pointer text-slate-300 hover:text-white"
+            >
+              Hold
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected="false"
+              data-tab="sell"
+              class="tab-btn py-2.5 rounded-xl text-xs font-semibold tracking-wide transition cursor-pointer text-slate-300 hover:text-white"
+            >
+              Sell
+            </button>
+          </div>
+
+          <!-- TAB 1: BUY -->
+          <div id="panelBuy" class="space-y-4">
+            <div>
+              <div class="flex items-center justify-between text-xs mb-1.5">
+                <label for="buyAmount" class="text-slate-300 font-medium">Amount (USDT)</label>
+                <span class="font-mono text-slate-400">Avail: <span id="buyAvailUsdt" class="text-white">$10,000.00</span></span>
+              </div>
+              <div class="relative">
+                <input
+                  id="buyAmount"
+                  type="number"
+                  min="0"
+                  step="any"
+                  placeholder="0.00"
+                  class="num-input w-full rounded-2xl bg-black/50 border border-white/15 focus:border-emerald-400/70 focus:outline-none px-4 py-3.5 pr-16 font-mono text-lg text-white placeholder-slate-600 transition"
+                />
+                <span class="absolute right-4 top-1/2 -translate-y-1/2 text-xs font-mono font-semibold text-slate-400">USDT</span>
+              </div>
+              <div class="grid grid-cols-4 gap-2 mt-2.5">
+                <button type="button" data-buy-pct="0.25" class="buy-pct py-1.5 rounded-lg text-[11px] font-mono bg-white/5 hover:bg-emerald-500/20 hover:text-emerald-300 border border-white/10 transition cursor-pointer">25%</button>
+                <button type="button" data-buy-pct="0.50" class="buy-pct py-1.5 rounded-lg text-[11px] font-mono bg-white/5 hover:bg-emerald-500/20 hover:text-emerald-300 border border-white/10 transition cursor-pointer">50%</button>
+                <button type="button" data-buy-pct="0.75" class="buy-pct py-1.5 rounded-lg text-[11px] font-mono bg-white/5 hover:bg-emerald-500/20 hover:text-emerald-300 border border-white/10 transition cursor-pointer">75%</button>
+                <button type="button" data-buy-pct="1.00" class="buy-pct py-1.5 rounded-lg text-[11px] font-mono bg-white/5 hover:bg-emerald-500/20 hover:text-emerald-300 border border-white/10 transition cursor-pointer">MAX</button>
+              </div>
+            </div>
+
+            <div class="rounded-2xl bg-white/[0.03] border border-white/10 p-3.5 space-y-2 text-xs font-mono">
+              <div class="flex justify-between">
+                <span class="text-slate-400 font-sans">Est. NCTO Received</span>
+                <span id="buyEstNcto" class="text-emerald-300 font-semibold">0.00 NCTO</span>
+              </div>
+              <div class="flex justify-between">
+                <span class="text-slate-400 font-sans">Execution Price</span>
+                <span id="buyExecPrice" class="text-slate-200">$0.4200</span>
+              </div>
+              <div class="flex justify-between">
+                <span class="text-slate-400 font-sans">Price Impact</span>
+                <span id="buyImpact" class="text-emerald-400">+0.00%</span>
+              </div>
+            </div>
+
+            <button
+              id="btnExecuteBuy"
+              type="button"
+              class="w-full py-3.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.99] text-slate-950 font-bold text-sm tracking-wide shadow-lg shadow-emerald-500/25 transition cursor-pointer"
+            >
+              Buy NCTO
+            </button>
+          </div>
+
+          <!-- TAB 2: HOLD -->
+          <div id="panelHold" class="hidden space-y-4">
+            <div class="rounded-2xl bg-gradient-to-br from-cyan-500/10 via-white/[0.03] to-emerald-500/10 border border-cyan-400/20 p-4 text-center">
+              <div class="text-[11px] uppercase tracking-[0.2em] text-cyan-300/90 font-mono mb-1">Diamond Hands Status</div>
+              <div id="holdTierName" class="text-xl font-bold text-white">No Position</div>
+              <div id="holdTimer" class="font-mono text-xs text-slate-300 mt-1">Hold Time: 00:00:00</div>
+              <div class="w-full h-1.5 rounded-full bg-white/10 mt-3 overflow-hidden">
+                <div id="holdProgressBar" class="h-full bg-gradient-to-r from-cyan-400 to-emerald-400 rounded-full transition-all duration-500" style="width: 0%"></div>
+              </div>
+              <div class="flex justify-between text-[10px] font-mono text-slate-400 mt-1.5">
+                <span>Paper</span>
+                <span>Bronze (30s)</span>
+                <span>Diamond (2m+)</span>
+              </div>
+            </div>
+
+            <div class="rounded-2xl bg-white/[0.03] border border-white/10 p-4 space-y-2.5 text-xs font-mono">
+              <div class="flex justify-between">
+                <span class="text-slate-400 font-sans">Current NCTO Bag</span>
+                <span id="holdBag" class="text-white font-semibold">0.00 NCTO</span>
+              </div>
+              <div class="flex justify-between">
+                <span class="text-slate-400 font-sans">Average Entry Price</span>
+                <span id="holdAvgEntry" class="text-slate-200">—</span>
+              </div>
+              <div class="flex justify-between">
+                <span class="text-slate-400 font-sans">Current Value (USDT)</span>
+                <span id="holdValue" class="text-white font-semibold">$0.00</span>
+              </div>
+              <div class="h-px bg-white/10 my-1"></div>
+              <div class="flex justify-between items-center">
+                <span class="text-slate-400 font-sans">Unrealized PnL</span>
+                <div class="text-right">
+                  <span id="holdPnlUsd" class="font-semibold text-slate-300">$0.00</span>
+                  <span id="holdPnlPct" class="ml-1.5 px-1.5 py-0.5 rounded text-[10px] bg-white/10 text-slate-300">0.00%</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 3: SELL -->
+          <div id="panelSell" class="hidden space-y-4">
+            <div>
+              <div class="flex items-center justify-between text-xs mb-1.5">
+                <label for="sellAmount" class="text-slate-300 font-medium">Amount (NCTO)</label>
+                <span class="font-mono text-slate-400">Avail: <span id="sellAvailNcto" class="text-cyan-300">0.00</span></span>
+              </div>
+              <div class="relative">
+                <input
+                  id="sellAmount"
+                  type="number"
+                  min="0"
+                  step="any"
+                  placeholder="0.00"
+                  class="num-input w-full rounded-2xl bg-black/50 border border-white/15 focus:border-red-400/70 focus:outline-none px-4 py-3.5 pr-16 font-mono text-lg text-white placeholder-slate-600 transition"
+                />
+                <span class="absolute right-4 top-1/2 -translate-y-1/2 text-xs font-mono font-semibold text-slate-400">NCTO</span>
+              </div>
+              <div class="grid grid-cols-4 gap-2 mt-2.5">
+                <button type="button" data-sell-pct="0.25" class="sell-pct py-1.5 rounded-lg text-[11px] font-mono bg-white/5 hover:bg-red-500/20 hover:text-red-300 border border-white/10 transition cursor-pointer">25%</button>
+                <button type="button" data-sell-pct="0.50" class="sell-pct py-1.5 rounded-lg text-[11px] font-mono bg-white/5 hover:bg-red-500/20 hover:text-red-300 border border-white/10 transition cursor-pointer">50%</button>
+                <button type="button" data-sell-pct="0.75" class="sell-pct py-1.5 rounded-lg text-[11px] font-mono bg-white/5 hover:bg-red-500/20 hover:text-red-300 border border-white/10 transition cursor-pointer">75%</button>
+                <button type="button" data-sell-pct="1.00" class="sell-pct py-1.5 rounded-lg text-[11px] font-mono bg-white/5 hover:bg-red-500/20 hover:text-red-300 border border-white/10 transition cursor-pointer">100%</button>
+              </div>
+            </div>
+
+            <div class="rounded-2xl bg-white/[0.03] border border-white/10 p-3.5 space-y-2 text-xs font-mono">
+              <div class="flex justify-between">
+                <span class="text-slate-400 font-sans">Est. USDT Received</span>
+                <span id="sellEstUsdt" class="text-white font-semibold">$0.00</span>
+              </div>
+              <div class="flex justify-between">
+                <span class="text-slate-400 font-sans">Realized PnL Preview</span>
+                <span id="sellPnlPreview" class="text-slate-300 font-semibold">$0.00 (0.00%)</span>
+              </div>
+              <div class="flex justify-between">
+                <span class="text-slate-400 font-sans">Price Impact</span>
+                <span id="sellImpact" class="text-red-400">-0.00%</span>
+              </div>
+            </div>
+
+            <button
+              id="btnExecuteSell"
+              type="button"
+              class="w-full py-3.5 rounded-2xl bg-red-500 hover:bg-red-400 active:scale-[0.99] text-white font-bold text-sm tracking-wide shadow-lg shadow-red-500/25 transition cursor-pointer"
+            >
+              Sell NCTO
+            </button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- BOTTOM LEFT: Compact Toggleable Live Market Activity / Trade History Feed -->
+    <footer class="w-full max-w-7xl mx-auto px-4 sm:px-6 pb-4 pointer-events-none">
+      <div class="glass-panel rounded-2xl max-w-md pointer-events-auto overflow-hidden">
+        <button
+          id="toggleFeedBtn"
+          type="button"
+          class="w-full px-4 py-2.5 flex items-center justify-between text-xs font-semibold text-slate-200 hover:bg-white/5 transition cursor-pointer"
+        >
+          <span class="flex items-center gap-2">
+            <span class="w-1.5 h-1.5 rounded-full bg-cyan-400 live-dot"></span>
+            Live Market Activity
+          </span>
+          <span id="feedChevron" class="font-mono text-[10px] text-slate-400">HIDE ▼</span>
+        </button>
+        <div id="feedBody" class="px-4 pb-3 max-h-36 overflow-y-auto feed-scroll">
+          <div id="tradeFeedList" class="space-y-1.5 font-mono text-[11px]"></div>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Toast Notification -->
+  <div
+    id="toast"
+    role="status"
+    aria-live="polite"
+    class="fixed top-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-full glass-panel text-xs font-medium text-white border border-white/20 opacity-0 -translate-y-2 transition-all duration-300 pointer-events-none whitespace-nowrap"
+  ></div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      /* ======================================================================
+         1. STORAGE & PORTFOLIO STATE
+         ====================================================================== */
+      const STORAGE_KEY = "nativecto_3d_terminal_v1";
+      const INITIAL_USDT = 10000;
+      const INITIAL_PRICE = 0.42;
+      const TOTAL_SUPPLY = 100_000_000;
+
+      function loadState() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (typeof parsed.usdt === "number" && typeof parsed.ncto === "number") {
+              return parsed;
+            }
+          }
+        } catch (e) {
+          // ignore storage errors
+        }
+        return {
+          usdt: INITIAL_USDT,
+          ncto: 0,
+          avgEntry: 0,
+          holdStart: null,
+          trades: [],
+        };
+      }
+
+      let state = loadState();
+      let currentPrice = INITIAL_PRICE;
+      let open24hPrice = 0.398;
+      let volume24h = 14_240_000;
+      let priceHistory = Array.from({ length: 42 }, (_, i) =>
+        INITIAL_PRICE * (0.965 + Math.sin(i * 0.25) * 0.02 + Math.random() * 0.012)
+      );
+      priceHistory[priceHistory.length - 1] = currentPrice;
+
+      // Pulse state shared with Three.js loop
+      let wavePulse = 0;
+      let pulseColor = new THREE.Color(0x38bdf8); // default cool cyan
+
+      function saveState() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        } catch (e) {
+          // ignore quota errors
+        }
+      }
+
+      /* ======================================================================
+         2. THREE.JS "03 REAL-TIME" MONOLITH WAVE SCENE
+         ====================================================================== */
+      const canvas = document.getElementById("webgl-canvas");
+      const renderer = new THREE.WebGLRenderer({
+        canvas,
+        antialias: true,
+        powerPreference: "high-performance",
+      });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setClearColor(0x050608, 1);
+
+      const scene = new THREE.Scene();
+      scene.fog = new THREE.FogExp2(0x050608, 0.048);
+
+      const camera = new THREE.PerspectiveCamera(
+        46,
+        window.innerWidth / window.innerHeight,
+        0.1,
+        120
+      );
+      camera.position.set(0, 8.2, 16.5);
+
+      // Lighting
+      const ambientLight = new THREE.AmbientLight(0x334155, 0.65);
+      scene.add(ambientLight);
+
+      const rimLightLeft = new THREE.DirectionalLight(0x38bdf8, 1.35);
+      rimLightLeft.position.set(-14, 10, -10);
+      scene.add(rimLightLeft);
+
+      const rimLightRight = new THREE.DirectionalLight(0x94a3b8, 0.9);
+      rimLightRight.position.set(16, 12, 8);
+      scene.add(rimLightRight);
+
+      const eventLight = new THREE.PointLight(0x38bdf8, 2.2, 42);
+      eventLight.position.set(0, 5.5, 2);
+      scene.add(eventLight);
+
+      // Subtle glow reflection plane beneath monoliths
+      const floorGeo = new THREE.PlaneGeometry(80, 80);
+      const floorMat = new THREE.MeshStandardMaterial({
+        color: 0x06080d,
+        metalness: 0.9,
+        roughness: 0.25,
+      });
+      const floor = new THREE.Mesh(floorGeo, floorMat);
+      floor.rotation.x = -Math.PI / 2;
+      floor.position.y = -2.2;
+      scene.add(floor);
+
+      // 28x28 InstancedMesh of dark architectural monolith pillars
+      const GRID = 28;
+      const COUNT = GRID * GRID;
+      const SPACING = 1.06;
+
+      const pillarGeo = new THREE.BoxGeometry(0.84, 5.4, 0.84);
+      const pillarMat = new THREE.MeshStandardMaterial({
+        color: 0x0c1018,
+        metalness: 0.82,
+        roughness: 0.24,
+      });
+      const monoliths = new THREE.InstancedMesh(pillarGeo, pillarMat, COUNT);
+      scene.add(monoliths);
+
+      // Subtle glowing top cap edges for crisp rim highlights
+      const capGeo = new THREE.BoxGeometry(0.85, 0.06, 0.85);
+      const capMat = new THREE.MeshStandardMaterial({
+        color: 0x1e293b,
+        emissive: 0x38bdf8,
+        emissiveIntensity: 0.42,
+        metalness: 0.95,
+        roughness: 0.15,
+      });
+      const caps = new THREE.InstancedMesh(capGeo, capMat, COUNT);
+      scene.add(caps);
+
+      const dummy = new THREE.Object3D();
+      const pillarMeta = [];
+      for (let r = 0; r < GRID; r++) {
+        for (let c = 0; c < GRID; c++) {
+          const x = (c - (GRID - 1) / 2) * SPACING;
+          const z = (r - (GRID - 1) / 2) * SPACING - 2;
+          pillarMeta.push({
+            x,
+            z,
+            dist: Math.hypot(x * 0.72, z + 2),
+            phase: c * 0.26 + r * 0.22,
+          });
+        }
+      }
+
+      // Orbit & parallax state
+      let isDragging = false;
+      let prevX = 0;
+      let prevY = 0;
+      let targetYaw = 0;
+      let targetPitch = 0.42;
+      let yaw = 0;
+      let pitch = 0.42;
+      let mouseX = 0;
+      let mouseY = 0;
+
+      canvas.addEventListener("pointerdown", (e) => {
+        isDragging = true;
+        prevX = e.clientX;
+        prevY = e.clientY;
+        canvas.setPointerCapture(e.pointerId);
+      });
+
+      window.addEventListener("pointermove", (e) => {
+        mouseX = (e.clientX / window.innerWidth - 0.5) * 2;
+        mouseY = (e.clientY / window.innerHeight - 0.5) * 2;
+
+        if (!isDragging) return;
+        const dx = e.clientX - prevX;
+        const dy = e.clientY - prevY;
+        prevX = e.clientX;
+        prevY = e.clientY;
+
+        targetYaw += dx * 0.0045;
+        targetPitch = Math.max(0.18, Math.min(0.95, targetPitch + dy * 0.0035));
+      });
+
+      window.addEventListener("pointerup", () => {
+        isDragging = false;
+      });
+
+      window.addEventListener("resize", () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+
+      function triggerMarketPulse(isBuy, strength = 1) {
+        wavePulse = Math.min(1.6, wavePulse + 0.65 * strength);
+        pulseColor.setHex(isBuy ? 0x10b981 : 0xef4444);
+      }
+
+      const clock = new THREE.Clock();
+      function animate() {
+        requestAnimationFrame(animate);
+        const t = clock.getElapsedTime();
+
+        // Decay pulse smoothly
+        wavePulse *= 0.965;
+        const baseCyan = new THREE.Color(0x38bdf8);
+        const activeColor = baseCyan.clone().lerp(pulseColor, Math.min(1, wavePulse));
+
+        eventLight.color.copy(activeColor);
+        eventLight.intensity = 2.0 + wavePulse * 3.8;
+        capMat.emissive.copy(activeColor);
+        capMat.emissiveIntensity = 0.32 + wavePulse * 1.15;
+
+        // Smooth camera orbit + subtle mouse parallax
+        yaw += (targetYaw + mouseX * 0.08 - yaw) * 0.05;
+        pitch += (targetPitch + mouseY * 0.05 - pitch) * 0.05;
+
+        const radius = 17.8;
+        camera.position.x = Math.sin(yaw) * Math.cos(pitch) * radius;
+        camera.position.y = Math.sin(pitch) * radius + 1.2;
+        camera.position.z = Math.cos(yaw) * Math.cos(pitch) * radius;
+        camera.lookAt(0, -1.2, -1.5);
+
+        // Update 28x28 monolith wave
+        const amp = 1.05 + wavePulse * 1.15;
+        for (let i = 0; i < COUNT; i++) {
+          const p = pillarMeta[i];
+          const wave =
+            Math.sin(t * 1.35 - p.dist * 0.42) * 0.65 +
+            Math.cos(t * 0.95 + p.phase) * 0.35;
+          const yCenter = -2.8 + wave * amp;
+
+          dummy.position.set(p.x, yCenter, p.z);
+          dummy.scale.set(1, 1, 1);
+          dummy.updateMatrix();
+          monoliths.setMatrixAt(i, dummy.matrix);
+
+          dummy.position.set(p.x, yCenter + 2.71, p.z);
+          dummy.updateMatrix();
+          caps.setMatrixAt(i, dummy.matrix);
+        }
+        monoliths.instanceMatrix.needsUpdate = true;
+        caps.instanceMatrix.needsUpdate = true;
+
+        renderer.render(scene, camera);
+      }
+
+      /* ======================================================================
+         3. UI HELPERS & FORMATTING
+         ====================================================================== */
+      const $ = (id) => document.getElementById(id);
+
+      const fmtUsd = (n) =>
+        "$" + Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const fmtPrice = (n) =>
+        "$" + Number(n).toFixed(4);
+      const fmtNcto = (n) =>
+        Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const fmtShortUsd = (n) =>
+        n >= 1e6 ? `$${(n / 1e6).toFixed(2)}M` : `$${(n / 1e3).toFixed(1)}K`;
+
+      let toastTimer = null;
+      function showToast(msg, tone = "neutral") {
+        const el = $("toast");
+        el.textContent = msg;
+        el.classList.remove("border-emerald-400/50", "border-red-400/50", "border-white/20");
+        if (tone === "buy") el.classList.add("border-emerald-400/50");
+        else if (tone === "sell") el.classList.add("border-red-400/50");
+        else el.classList.add("border-white/20");
+
+        el.classList.add("toast-enter");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          el.classList.remove("toast-enter");
+        }, 2500);
+      }
+
+      function formatDuration(ms) {
+        if (!ms || ms <= 0) return "00:00:00";
+        const totalSec = Math.floor(ms / 1000);
+        const h = String(Math.floor(totalSec / 3600)).padStart(2, "0");
+        const m = String(Math.floor((totalSec % 3600) / 60)).padStart(2, "0");
+        const s = String(totalSec % 60).padStart(2, "0");
+        return `${h}:${m}:${s}`;
+      }
+
+      /* ======================================================================
+         4. RENDER SPARKLINE, STATS & TRADE FEED
+         ====================================================================== */
+      function renderSparkline() {
+        const min = Math.min(...priceHistory);
+        const max = Math.max(...priceHistory);
+        const span = Math.max(0.0001, max - min);
+        const W = 320;
+        const H = 64;
+
+        const pts = priceHistory.map((p, i) => {
+          const x = (i / (priceHistory.length - 1)) * W;
+          const y = H - 6 - ((p - min) / span) * (H - 12);
+          return [x, y];
+        });
+
+        const lineD = pts.map((pt, i) => `${i === 0 ? "M" : "L"}${pt[0].toFixed(1)},${pt[1].toFixed(1)}`).join(" ");
+        const areaD = `${lineD} L${W},${H} L0,${H} Z`;
+        const isUp = priceHistory[priceHistory.length - 1] >= priceHistory[0];
+        const strokeColor = isUp ? "#10b981" : "#ef4444";
+
+        $("sparkLine").setAttribute("d", lineD);
+        $("sparkLine").setAttribute("stroke", strokeColor);
+        $("sparkArea").setAttribute("d", areaD);
+        const last = pts[pts.length - 1];
+        $("sparkDot").setAttribute("cx", last[0].toFixed(1));
+        $("sparkDot").setAttribute("cy", last[1].toFixed(1));
+        $("sparkDot").setAttribute("fill", strokeColor);
+        $("sparkRange").textContent = `Low ${fmtPrice(min)} • High ${fmtPrice(max)}`;
+      }
+
+      function renderTradeFeed() {
+        const container = $("tradeFeedList");
+        const recent = state.trades.slice(0, 14);
+        if (!recent.length) {
+          container.innerHTML = `<div class="text-slate-500 text-center py-2">Waiting for market fills…</div>`;
+          return;
+        }
+        container.innerHTML = recent
+          .map((t) => {
+            const isBuy = t.side === "BUY";
+            const badgeClass = isBuy ? "text-emerald-400" : "text-red-400";
+            const userTag = t.isUser
+              ? `<span class="ml-1 px-1 py-0.2 rounded bg-cyan-500/20 text-cyan-300 text-[9px]">YOU</span>`
+              : "";
+            return `
+              <div class="flex items-center justify-between py-1 border-b border-white/[0.05] last:border-0">
+                <div class="flex items-center">
+                  <span class="${badgeClass} font-semibold w-9">${t.side}</span>
+                  <span class="text-slate-200">${fmtNcto(t.amount)}</span>
+                  ${userTag}
+                </div>
+                <div class="flex items-center gap-3">
+                  <span class="text-slate-300">${fmtPrice(t.price)}</span>
+                  <span class="text-slate-500 text-[10px]">${t.time}</span>
+                </div>
+              </div>
+            `;
+          })
+          .join("");
+      }
+
+      function updateUI() {
+        const changePct = ((currentPrice - open24hPrice) / open24hPrice) * 100;
+        const changeStr = `${changePct >= 0 ? "+" : ""}${changePct.toFixed(2)}%`;
+        const changeColor = changePct >= 0 ? "text-emerald-400" : "text-red-400";
+
+        // Nav & Mobile Ticker
+        $("navPrice").textContent = fmtPrice(currentPrice);
+        $("mobPrice").textContent = fmtPrice(currentPrice);
+        $("navChange").textContent = changeStr;
+        $("navChange").className = `text-sm font-semibold ${changeColor}`;
+        $("mobChange").textContent = changeStr;
+        $("mobChange").className = `font-semibold ${changeColor}`;
+        $("navVolume").textContent = fmtShortUsd(volume24h);
+        $("mobVolume").textContent = fmtShortUsd(volume24h);
+        $("navMcap").textContent = fmtShortUsd(currentPrice * TOTAL_SUPPLY);
+
+        $("navUsdt").textContent = fmtUsd(state.usdt);
+        $("navNcto").textContent = fmtNcto(state.ncto);
+        $("buyAvailUsdt").textContent = fmtUsd(state.usdt);
+        $("sellAvailNcto").textContent = fmtNcto(state.ncto);
+
+        // Holdings & PnL
+        const holdingsVal = state.ncto * currentPrice;
+        const costBasis = state.ncto * state.avgEntry;
+        const pnlUsd = state.ncto > 0 ? holdingsVal - costBasis : 0;
+        const pnlPct = costBasis > 0 ? (pnlUsd / costBasis) * 100 : 0;
+        const pnlClass = pnlUsd > 0 ? "text-emerald-400" : pnlUsd < 0 ? "text-red-400" : "text-slate-300";
+        const pnlSign = pnlUsd > 0 ? "+" : "";
+
+        $("statHoldings").textContent = `${fmtNcto(state.ncto)} NCTO`;
+        $("statHoldingsValue").textContent = fmtUsd(holdingsVal);
+        $("statAvgEntry").textContent = state.ncto > 0 ? fmtPrice(state.avgEntry) : "—";
+        $("statPnl").textContent = `${pnlSign}${fmtUsd(pnlUsd)}`;
+        $("statPnl").className = `font-mono text-sm sm:text-base font-semibold mt-0.5 ${pnlClass}`;
+        $("statPnlPct").textContent = `${pnlSign}${pnlPct.toFixed(2)}%`;
+        $("statPnlPct").className = `font-mono text-[11px] ${pnlClass}`;
+
+        // Hold Tab Details
+        $("holdBag").textContent = `${fmtNcto(state.ncto)} NCTO`;
+        $("holdAvgEntry").textContent = state.ncto > 0 ? fmtPrice(state.avgEntry) : "—";
+        $("holdValue").textContent = fmtUsd(holdingsVal);
+        $("holdPnlUsd").textContent = `${pnlSign}${fmtUsd(pnlUsd)}`;
+        $("holdPnlUsd").className = `font-semibold ${pnlClass}`;
+        $("holdPnlPct").textContent = `${pnlSign}${pnlPct.toFixed(2)}%`;
+
+        if (state.ncto > 0 && state.holdStart) {
+          const heldMs = Date.now() - state.holdStart;
+          $("holdTimer").textContent = `Hold Time: ${formatDuration(heldMs)}`;
+          const heldSec = heldMs / 1000;
+          const pct = Math.min(100, (heldSec / 120) * 100);
+          $("holdProgressBar").style.width = `${pct}%`;
+
+          if (heldSec >= 120) $("holdTierName").textContent = "💎 Diamond Hands";
+          else if (heldSec >= 30) $("holdTierName").textContent = "🥉 Bronze Holder";
+          else $("holdTierName").textContent = "📄 Paper Hands";
+        } else {
+          $("holdTierName").textContent = "No Position";
+          $("holdTimer").textContent = "Hold Time: 00:00:00";
+          $("holdProgressBar").style.width = "0%";
+        }
+
+        // Refresh Buy/Sell previews
+        updateBuyPreview();
+        updateSellPreview();
+        renderSparkline();
+      }
+
+      /* ======================================================================
+         5. BUY / HOLD / SELL TABS & EXECUTION
+         ====================================================================== */
+      const tabBtns = document.querySelectorAll(".tab-btn");
+      function switchTab(tab) {
+        $("panelBuy").classList.toggle("hidden", tab !== "buy");
+        $("panelHold").classList.toggle("hidden", tab !== "hold");
+        $("panelSell").classList.toggle("hidden", tab !== "sell");
+
+        tabBtns.forEach((btn) => {
+          const active = btn.dataset.tab === tab;
+          btn.setAttribute("aria-selected", String(active));
+          btn.className = "tab-btn py-2.5 rounded-xl text-xs font-semibold tracking-wide transition cursor-pointer";
+          if (active) {
+            if (tab === "buy") btn.classList.add("bg-emerald-500", "text-slate-950", "shadow-lg", "shadow-emerald-500/20");
+            if (tab === "hold") btn.classList.add("bg-cyan-500", "text-slate-950", "shadow-lg", "shadow-cyan-500/20");
+            if (tab === "sell") btn.classList.add("bg-red-500", "text-white", "shadow-lg", "shadow-red-500/20");
+          } else {
+            btn.classList.add("text-slate-300", "hover:text-white");
+          }
+        });
+      }
+
+      tabBtns.forEach((btn) => btn.addEventListener("click", () => switchTab(btn.dataset.tab)));
+
+      function updateBuyPreview() {
+        const usdtAmt = parseFloat($("buyAmount").value) || 0;
+        const impact = Math.min(0.045, usdtAmt / 220_000);
+        const execPrice = currentPrice * (1 + impact);
+        const estNcto = usdtAmt > 0 ? usdtAmt / execPrice : 0;
+
+        $("buyEstNcto").textContent = `${fmtNcto(estNcto)} NCTO`;
+        $("buyExecPrice").textContent = fmtPrice(execPrice);
+        $("buyImpact").textContent = `+${(impact * 100).toFixed(2)}%`;
+      }
+
+      function updateSellPreview() {
+        const nctoAmt = parseFloat($("sellAmount").value) || 0;
+        const grossUsdt = nctoAmt * currentPrice;
+        const impact = Math.min(0.045, grossUsdt / 220_000);
+        const execPrice = currentPrice * (1 - impact);
+        const estUsdt = nctoAmt * execPrice;
+        const costBasis = nctoAmt * state.avgEntry;
+        const pnl = nctoAmt > 0 && state.avgEntry > 0 ? estUsdt - costBasis : 0;
+        const pnlPct = costBasis > 0 ? (pnl / costBasis) * 100 : 0;
+
+        $("sellEstUsdt").textContent = fmtUsd(estUsdt);
+        $("sellImpact").textContent = `-${(impact * 100).toFixed(2)}%`;
+        const sign = pnl > 0 ? "+" : "";
+        $("sellPnlPreview").textContent = `${sign}${fmtUsd(pnl)} (${sign}${pnlPct.toFixed(2)}%)`;
+        $("sellPnlPreview").className =
+          pnl > 0 ? "text-emerald-400 font-semibold" : pnl < 0 ? "text-red-400 font-semibold" : "text-slate-300 font-semibold";
+      }
+
+      $("buyAmount").addEventListener("input", updateBuyPreview);
+      $("sellAmount").addEventListener("input", updateSellPreview);
+
+      document.querySelectorAll(".buy-pct").forEach((b) =>
+        b.addEventListener("click", () => {
+          const val = state.usdt * parseFloat(b.dataset.buyPct);
+          $("buyAmount").value = val > 0 ? val.toFixed(2) : "";
+          updateBuyPreview();
+        })
+      );
+
+      document.querySelectorAll(".sell-pct").forEach((b) =>
+        b.addEventListener("click", () => {
+          const val = state.ncto * parseFloat(b.dataset.sellPct);
+          $("sellAmount").value = val > 0 ? val.toFixed(2) : "";
+          updateSellPreview();
+        })
+      );
+
+      function addTrade(side, amount, price, isUser = false) {
+        const now = new Date();
+        const time = now.toTimeString().slice(0, 8);
+        state.trades.unshift({ side, amount, price, time, isUser });
+        if (state.trades.length > 32) state.trades.length = 32;
+        renderTradeFeed();
+      }
+
+      // Execute Buy
+      $("btnExecuteBuy").addEventListener("click", () => {
+        const usdtAmt = parseFloat($("buyAmount").value);
+        if (!usdtAmt || usdtAmt <= 0) return showToast("Enter a valid USDT amount");
+        if (usdtAmt > state.usdt + 0.001) return showToast("Insufficient USDT balance");
+
+        const actualUsdt = Math.min(usdtAmt, state.usdt);
+        const impact = Math.min(0.045, actualUsdt / 220_000);
+        const execPrice = currentPrice * (1 + impact);
+        const boughtNcto = actualUsdt / execPrice;
+
+        const prevCost = state.ncto * state.avgEntry;
+        const newNcto = state.ncto + boughtNcto;
+        state.avgEntry = (prevCost + actualUsdt) / newNcto;
+        state.ncto = newNcto;
+        state.usdt = Math.max(0, state.usdt - actualUsdt);
+        if (!state.holdStart) state.holdStart = Date.now();
+
+        currentPrice = execPrice;
+        volume24h += actualUsdt;
+        priceHistory.push(currentPrice);
+        if (priceHistory.length > 48) priceHistory.shift();
+
+        addTrade("BUY", boughtNcto, execPrice, true);
+        triggerMarketPulse(true, 1.35);
+        saveState();
+        $("buyAmount").value = "";
+        updateUI();
+        showToast(`Bought ${fmtNcto(boughtNcto)} NCTO @ ${fmtPrice(execPrice)}`, "buy");
+      });
+
+      // Execute Sell
+      $("btnExecuteSell").addEventListener("click", () => {
+        const nctoAmt = parseFloat($("sellAmount").value);
+        if (!nctoAmt || nctoAmt <= 0) return showToast("Enter a valid NCTO amount");
+        if (nctoAmt > state.ncto + 0.001) return showToast("Insufficient NCTO balance");
+
+        const actualNcto = Math.min(nctoAmt, state.ncto);
+        const grossUsdt = actualNcto * currentPrice;
+        const impact = Math.min(0.045, grossUsdt / 220_000);
+        const execPrice = currentPrice * (1 - impact);
+        const receivedUsdt = actualNcto * execPrice;
+
+        state.ncto = Math.max(0, state.ncto - actualNcto);
+        state.usdt += receivedUsdt;
+        if (state.ncto < 0.0001) {
+          state.ncto = 0;
+          state.avgEntry = 0;
+          state.holdStart = null;
+        }
+
+        currentPrice = Math.max(0.05, execPrice);
+        volume24h += receivedUsdt;
+        priceHistory.push(currentPrice);
+        if (priceHistory.length > 48) priceHistory.shift();
+
+        addTrade("SELL", actualNcto, execPrice, true);
+        triggerMarketPulse(false, 1.35);
+        saveState();
+        $("sellAmount").value = "";
+        updateUI();
+        showToast(`Sold ${fmtNcto(actualNcto)} NCTO for ${fmtUsd(receivedUsdt)}`, "sell");
+      });
+
+      // Reset Wallet
+      $("btnResetWallet").addEventListener("click", () => {
+        state = { usdt: INITIAL_USDT, ncto: 0, avgEntry: 0, holdStart: null, trades: [] };
+        saveState();
+        updateUI();
+        renderTradeFeed();
+        showToast("Wallet reset to $10,000.00 USDT");
+      });
+
+      // Toggle Feed
+      let feedOpen = true;
+      $("toggleFeedBtn").addEventListener("click", () => {
+        feedOpen = !feedOpen;
+        $("feedBody").classList.toggle("hidden", !feedOpen);
+        $("feedChevron").textContent = feedOpen ? "HIDE ▼" : "SHOW ▲";
+      });
+
+      /* ======================================================================
+         6. SIMULATED LIVE MARKET ENGINE (ticks every 1.2 - 2.0s)
+         ====================================================================== */
+      function marketTick() {
+        const momentum = Math.random() > 0.88 ? (Math.random() - 0.48) * 0.028 : 0;
+        const drift = (Math.random() - 0.495) * 0.012 + momentum;
+        const prev = currentPrice;
+        currentPrice = Math.max(0.08, currentPrice * (1 + drift));
+
+        const isBuy = currentPrice >= prev;
+        const simAmount = 120 + Math.random() * 2400;
+        volume24h += simAmount * currentPrice;
+
+        priceHistory.push(currentPrice);
+        if (priceHistory.length > 48) priceHistory.shift();
+
+        addTrade(isBuy ? "BUY" : "SELL", simAmount, currentPrice, false);
+        triggerMarketPulse(isBuy, 0.35);
+        updateUI();
+
+        const nextDelay = 1200 + Math.random() * 800;
+        setTimeout(marketTick, nextDelay);
+      }
+
+      // Initialize
+      window.onload = function () {
+        renderTradeFeed();
+        updateUI();
+        animate();
+        setTimeout(marketTick, 1400);
+        setInterval(() => {
+          if (state.ncto > 0 && state.holdStart) updateUI();
+        }, 1000);
+      };
+    })();
+  </script>
+</body>
+</html>
