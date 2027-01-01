@@ -47,6 +47,7 @@
   .sx .acts button{display:flex;align-items:center;gap:6px;min-width:44px;min-height:34px;transition:transform .15s,color .15s}
   .sx .acts button:active{transform:scale(1.25)}
   .sx .acts svg{width:19px;height:19px}.sx .acts .on svg{fill:currentColor}
+  .sx a.ghost{color:#e2e8f0;text-decoration:none;font-size:12px}
   .sx .cover{display:block;width:100%;height:150px;object-fit:cover;border-radius:22px 22px 0 0}
   .sx .pfp{position:relative;display:flex;justify-content:center;margin-top:-56px}
   .sx .pfp .av.big{width:108px;height:108px;font-size:40px;margin:0;border:4px solid var(--ring)}
@@ -92,6 +93,36 @@
   }
   const headStyle = (p) => { const [, accent, dark] = themeOf(p.theme); return `background:linear-gradient(180deg,${dark}66,rgba(255,255,255,.03));border-color:${accent}55`; };
 
+  // Social links: a username or a full link. Only the matching site is accepted.
+  const LINKS = {
+    x: ["X", "https://x.com/", ["x.com", "twitter.com"]],
+    instagram: ["Instagram", "https://instagram.com/", ["instagram.com"]],
+    tiktok: ["TikTok", "https://www.tiktok.com/@", ["tiktok.com"]],
+    facebook: ["Facebook", "https://facebook.com/", ["facebook.com", "fb.com"]],
+    youtube: ["YouTube", "https://youtube.com/@", ["youtube.com", "youtu.be"]],
+    telegram: ["Telegram", "https://t.me/", ["t.me"]],
+    website: ["Website", "https://", null],
+  };
+  function linkUrl(key, value) {
+    const [, base, hosts] = LINKS[key], v = String(value || "").trim();
+    if (!v) return "";
+    if (hosts && /^@?[A-Za-z0-9._-]{1,60}$/.test(v) && !hosts.some((h) => v.toLowerCase().includes(h))) return base + v.replace(/^@/, "");
+    try {
+      const u = new URL(/^https?:\/\//i.test(v) ? v : "https://" + v);
+      u.protocol = "https:";
+      const host = u.hostname.toLowerCase();
+      if (u.username || u.password || !host.includes(".")) return null;
+      return !hosts || hosts.some((h) => host === h || host.endsWith("." + h)) ? u.href : null;
+    } catch (e) { return null; }
+  }
+  function linksHtml(p) {
+    const chips = Object.keys(LINKS).map((k) => {
+      const u = linkUrl(k, p.links?.[k]);
+      return u ? `<a class="ghost" target="_blank" rel="noopener noreferrer" href="${esc(u)}">${LINKS[k][0]} ↗</a>` : "";
+    }).join("");
+    return chips ? `<div class="row" style="justify-content:center;flex-wrap:wrap;margin:10px 0;padding:0 10px">${chips}</div>` : "";
+  }
+
   const nameOf = (p) => p || { display_name: "Member", handle: "member" };
 
   function requireProfile() {
@@ -125,10 +156,10 @@
     return new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.85));
   }
   // Returns the columns to add to the post, or null if the file was refused.
-  async function uploadMedia(file) {
+  async function uploadMedia(file, recorded) {
     let blob = file, type = "image", ext = "jpg", contentType = "image/jpeg";
     if (file.type.startsWith("video/")) {
-      const seconds = await videoSeconds(file);
+      const seconds = recorded ? 0 : await videoSeconds(file);
       if (!(seconds <= 30.5)) { toast(seconds > 30.5 ? "Videos can be 30 seconds at most" : "That video could not be read"); return null; }
       if (file.size > 50 * 1024 * 1024) { toast("That video is over 50 MB"); return null; }
       type = "video"; contentType = file.type;
@@ -228,7 +259,7 @@
     q("#sxHead").innerHTML = `${profileTop(p, Boolean(myProfile))}
       <h2 style="margin:8px 0 0;font-size:22px">${esc(p.display_name)}</h2>
       <div class="muted">${myProfile ? "@" + esc(myProfile.handle) : "Profile not created yet"}</div>
-      <div class="body" style="padding:0 14px">${esc(myProfile?.bio)}</div>
+      <div class="body" style="padding:0 14px">${esc(myProfile?.bio)}</div>${linksHtml(myProfile || {})}
       <div class="row" style="justify-content:center;gap:22px"><button data-act="list" data-id="${esc(me.id)}" data-list="following"><b>${following.size}</b> Following</button><button data-act="list" data-id="${esc(me.id)}" data-list="followers"><b>${followers}</b> Followers</button></div>
       <div class="row" style="justify-content:center;margin-top:12px"><button class="ghost" data-act="edit">Edit profile</button><button class="wallet" data-act="wallet">👛 My crypto wallet</button></div>`;
   }
@@ -261,14 +292,17 @@
       return;
     }
     home.innerHTML = `<div class="top"><span class="brand">NativeCTO</span><div class="row"><button class="ghost" data-act="refresh" aria-label="Refresh">↻</button><button class="ghost" data-act="signout">Sign out</button></div></div>
+      <div class="tray" id="sxStories"></div>
       <div class="head" id="sxHead"></div>
       <div class="card"><button class="composer" data-act="compose">What's on your mind?</button>
         <form data-form="post" id="sxComposer" style="display:none"><textarea name="body" rows="4" maxlength="500" placeholder="What's on your mind?"></textarea>
+          <button type="button" class="ghost" data-act="camera" style="display:block;width:100%;margin-top:8px">🎥 Record with camera</button>
           <label class="ghost" style="display:block;margin-top:8px">📷 Photo or 🎬 video (30s max)<input type="file" name="media" accept="image/*,video/*"></label>
           <div class="row between" style="margin-top:8px"><span class="muted">Everyone can see this</span><button class="btn">Post</button></div></form></div>
       <div class="row tabs" style="margin-top:14px">${[["mine", "My timeline"], ["following", "Following"], ["all", "Everyone"]].map(([k, t]) => `<button data-act="filter" data-id="${k}" class="${filter === k ? "sel" : ""}">${t}</button>`).join("")}</div>
       <div id="sxList"></div>`;
     renderHead(0);
+    window.NCTOStories.render();
   }
 
   async function loadFollowing() {
@@ -304,7 +338,7 @@
         ${mine ? `<button class="btn" data-act="edit">Edit profile</button>` : `<div class="row"><button class="ghost" data-act="message" data-id="${esc(id)}">Message</button><button class="btn" data-act="follow" data-id="${esc(id)}">${following.has(id) ? "Following ✓" : "Follow"}</button></div>`}</div>
       <div class="head" style="text-align:center;margin-top:10px;border:1px solid;border-radius:22px;padding-bottom:12px;${headStyle(p)}">${profileTop(p, false)}
         <h2 style="margin:8px 0 0;font-size:19px">${esc(p.display_name)}</h2><div class="muted">@${esc(p.handle)}</div>
-        <div class="body">${esc(p.bio)}</div>
+        <div class="body">${esc(p.bio)}</div>${linksHtml(p)}
         <div class="row" style="justify-content:center;gap:22px"><button data-act="list" data-id="${esc(id)}" data-list="following"><b>${follows.length}</b> Following</button><button data-act="list" data-id="${esc(id)}" data-list="followers"><b>${followers.length}</b> Followers</button></div>
       </div>${content}`);
   }
@@ -323,6 +357,8 @@
         <label style="display:block;margin-top:10px">Name<input name="display_name" maxlength="40" required value="${esc(p.display_name)}"></label>
         <label style="display:block;margin-top:10px">Handle<input name="handle" minlength="3" maxlength="20" pattern="[A-Za-z0-9_]{3,20}" required value="${esc(p.handle)}"></label>
         <label style="display:block;margin-top:10px">Bio<textarea name="bio" rows="3" maxlength="160">${esc(p.bio)}</textarea></label>
+        <div style="margin-top:14px"><b>My social media</b><div class="muted">Type your username or paste the link</div>
+          ${Object.entries(LINKS).map(([k, [label]]) => `<label style="display:block;margin-top:8px">${label}<input name="link_${k}" maxlength="200" autocapitalize="off" value="${esc(p.links?.[k])}"></label>`).join("")}</div>
         <button class="btn" style="width:100%;margin-top:12px">Save profile</button>
         <div class="muted" style="margin-top:8px">Your profile and posts are public. Your coins are visible only to you.</div>
       </form>`);
@@ -349,6 +385,12 @@
     const handle = form.handle.value.trim().toLowerCase();
     const row = { id: me.id, handle, username: handle, display_name: form.display_name.value.trim(), bio: form.bio.value.trim(), updated_at: new Date().toISOString() };
     if (!row.display_name || !/^[a-z0-9_]{3,20}$/.test(handle)) return toast("Handle: 3–20 letters, numbers or _");
+    row.links = {};
+    for (const key of Object.keys(LINKS)) {
+      const u = linkUrl(key, form[`link_${key}`].value);
+      if (u === null) return toast(`Check your ${LINKS[key][0]} link`);
+      if (u) row.links[key] = u;
+    }
     const file = form.photo.files[0];
     if (file) {
       let blob;
@@ -399,6 +441,7 @@
     me = user || null; myProfile = null; filter = "mine"; closeModal();
     q("#btnCloseAccountModal").click();
     window.NCTOExtras.userChanged(me);
+    window.NCTOStories.userChanged();
     renderHome(); show("home");
     if (me) {
       app.useUser(me);
@@ -410,6 +453,7 @@
     await loadFollowing();
     applyProfile();
     await loadFeed();
+    window.NCTOStories.render();
     app.ready();
     openShared();
   }
@@ -445,6 +489,7 @@
     if (!requireProfile()) return;
     if (a === "mine") return openProfile(me.id);
     if (a === "edit") return openEditor();
+    if (a === "camera") return window.NCTOStories.openCamera();
     if (a === "status") { openEditor(); return q("#sxModal [name=status_text]").focus(); }
     let res;
     if (a === "like") res = el.dataset.on ? await sb.from("post_likes").delete().eq("post_id", id).eq("user_id", me.id) : await sb.from("post_likes").insert({ post_id: id, user_id: me.id });
@@ -500,6 +545,7 @@
       sb: () => sb, me: () => me, esc, toast, fail, avatar, profilesById, closeModal, show, goHome, compose, page, requireProfile,
       themes: THEMES, themeOf, following: () => [...following], applyWallet: app.applyWallet, nctoPrice: app.nctoPrice,
     });
+    window.NCTOStories.init({ sb: () => sb, me: () => me, esc, toast, fail, avatar, profilesById, requireProfile, uploadMedia, goHome, following: () => [...following] });
     // The old sandbox profile tools don't apply once real accounts are on.
     ["#savedAccountsSection", "#authTabCreate", "#createAccountForm", "#recoverAccountForm"].forEach((s) => {
       const el = q(s); (s === "#authTabCreate" ? el.parentElement : el).style.display = "none";
