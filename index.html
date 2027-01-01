@@ -5,6 +5,24 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NativeCTO (NCTO) — 3D Real-Time Trading Terminal</title>
 
+  <!-- =====================================================================
+       SUPABASE & AUTH CONFIGURATION (Edit these values for GitHub Pages)
+       - supabaseUrl: https://YOUR-PROJECT-REF.supabase.co
+       - supabaseAnonKey: sb_publishable_... (or legacy anon key)
+       - requireEmailOtpOnLogin: true enforces Email OTP verification gate
+       - allowSandboxFallback: keep false in production; true for local preview
+       ===================================================================== -->
+  <script>
+    window.NCTO_AUTH_CONFIG = {
+      supabaseUrl: "",
+      supabaseAnonKey: "",
+      requireEmailOtpOnLogin: true,
+      allowSandboxFallback: false,
+      githubPagesSiteUrl: "",
+      githubPagesRedirectUrl: ""
+    };
+  </script>
+
   <!-- Google Fonts: Space Grotesk + JetBrains Mono -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -25,17 +43,15 @@
           },
           colors: {
             obsidian: '#050608',
-            emerald: {
-              450: '#10b981',
-            },
           },
         },
       },
     };
   </script>
 
-  <!-- Three.js r128 via CDN -->
+  <!-- Three.js r128 & Supabase JS v2 via CDN -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
   <style>
     :root {
@@ -69,7 +85,6 @@
       cursor: grabbing;
     }
 
-    /* Subtle dark vignette overlay so glass UI stays ultra legible */
     .canvas-vignette {
       position: fixed;
       inset: 0;
@@ -81,7 +96,7 @@
     }
 
     .glass-panel {
-      background: rgba(9, 12, 18, 0.68);
+      background: rgba(9, 12, 18, 0.72);
       backdrop-filter: blur(18px);
       -webkit-backdrop-filter: blur(18px);
       border: 1px solid rgba(255, 255, 255, 0.11);
@@ -91,7 +106,7 @@
     }
 
     .glass-pill {
-      background: rgba(10, 14, 22, 0.74);
+      background: rgba(10, 14, 22, 0.76);
       backdrop-filter: blur(16px);
       -webkit-backdrop-filter: blur(16px);
       border: 1px solid rgba(255, 255, 255, 0.12);
@@ -106,7 +121,6 @@
       -moz-appearance: textfield;
     }
 
-    /* Custom subtle scrollbar for trade feed */
     .feed-scroll::-webkit-scrollbar {
       width: 4px;
     }
@@ -126,6 +140,15 @@
       animation: pulseDot 1.8s ease-in-out infinite;
     }
 
+    @keyframes heartPop {
+      0% { transform: scale(1); }
+      45% { transform: scale(1.32); }
+      100% { transform: scale(1); }
+    }
+    .heart-pop {
+      animation: heartPop 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
     .toast-enter {
       transform: translateY(0);
       opacity: 1;
@@ -140,7 +163,7 @@
   <!-- Main Overlay HUD -->
   <div class="relative z-10 min-h-screen flex flex-col justify-between pointer-events-none">
     <!-- FLOATING TOP GLASSMORPHIC NAVIGATION BAR -->
-    <header class="w-full px-4 sm:px-6 pt-4 pointer-events-auto">
+    <header class="w-full px-4 sm:px-6 pt-4 pointer-events-auto space-y-2">
       <div class="glass-pill max-w-7xl mx-auto rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
         <!-- Brand & Pair Badge -->
         <div class="flex items-center gap-3">
@@ -185,8 +208,28 @@
           </div>
         </div>
 
-        <!-- Simulated Wallet Badge -->
-        <div class="flex items-center gap-2.5 ml-auto md:ml-0">
+        <!-- Account, Setup & Wallet Badge -->
+        <div class="flex flex-wrap items-center gap-2 ml-auto md:ml-0">
+          <button
+            id="btnOpenSetup"
+            type="button"
+            class="rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 px-3 py-1.5 flex items-center gap-1.5 font-mono text-[11px] text-amber-200 transition cursor-pointer"
+          >
+            <span id="setupStatusDot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+            <span id="setupStatusLabel">Sandbox Preview</span>
+          </button>
+
+          <button
+            id="btnAccountChip"
+            type="button"
+            class="rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 px-3 py-1.5 flex items-center gap-2 font-mono text-xs transition cursor-pointer"
+            title="Sign in, verify Email OTP, or manage wallet"
+          >
+            <span id="navAvatar" class="w-5 h-5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 flex items-center justify-center text-[10px] font-bold">G</span>
+            <span id="navHandle" class="text-white font-semibold">@guest</span>
+            <span id="navAddrShort" class="hidden sm:inline text-slate-400">0x0000…0000</span>
+          </button>
+
           <div class="rounded-xl bg-white/5 border border-white/10 px-3 py-1.5 flex items-center gap-3 font-mono text-xs">
             <div>
               <span class="text-slate-400">USDT:</span>
@@ -198,10 +241,11 @@
               <span id="navNcto" class="text-cyan-300 font-semibold ml-1">0.00</span>
             </div>
           </div>
+
           <button
             id="btnResetWallet"
             type="button"
-            title="Reset simulated wallet to $10,000 USDT"
+            title="Reset active account wallet to $10,000 USDT"
             class="px-2.5 py-2 rounded-xl text-[11px] font-medium text-slate-300 hover:text-white bg-white/5 hover:bg-white/10 border border-white/10 transition cursor-pointer"
           >
             Reset
@@ -209,8 +253,23 @@
         </div>
       </div>
 
+      <!-- Compact Setup Status Banner -->
+      <div id="setupBanner" class="glass-pill max-w-7xl mx-auto rounded-xl px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
+        <div id="setupBannerText" class="text-amber-200/95">
+          Supabase URL &amp; Publishable key not set — running in Sandbox Preview. Open Setup for GitHub Pages URLs &amp; SQL.
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="btnBannerSetup" type="button" class="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer">
+            Setup Guide
+          </button>
+          <button id="btnBannerAuth" type="button" class="px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 cursor-pointer">
+            Sign In / OTP
+          </button>
+        </div>
+      </div>
+
       <!-- Compact Mobile Ticker Strip -->
-      <div class="md:hidden glass-pill max-w-7xl mx-auto mt-2 rounded-xl px-3.5 py-2 flex items-center justify-between font-mono text-[11px]">
+      <div class="md:hidden glass-pill max-w-7xl mx-auto rounded-xl px-3.5 py-2 flex items-center justify-between font-mono text-[11px]">
         <div>
           <span class="text-slate-400 font-sans">Price </span>
           <span id="mobPrice" class="text-white font-semibold">$0.4200</span>
@@ -225,7 +284,7 @@
 
     <!-- MAIN CONTENT GRID -->
     <main class="w-full max-w-7xl mx-auto px-4 sm:px-6 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-end lg:items-center flex-1">
-      <!-- LEFT COLUMN: Subtle Hero Typography, Portfolio Quick Stats & Sparkline -->
+      <!-- LEFT COLUMN: Hero Typography, Portfolio Quick Stats & Sparkline -->
       <section class="lg:col-span-7 flex flex-col gap-5 pointer-events-none">
         <div class="max-w-xl">
           <p class="inline-flex items-center gap-2 text-[11px] font-mono uppercase tracking-[0.2em] text-cyan-300/90 mb-3">
@@ -240,7 +299,6 @@
           </p>
         </div>
 
-        <!-- Portfolio Quick Stats + Live Price Sparkline -->
         <div class="glass-panel rounded-2xl p-4 sm:p-5 max-w-xl pointer-events-auto">
           <div class="grid grid-cols-3 gap-3 sm:gap-4 mb-4">
             <div>
@@ -260,7 +318,6 @@
             </div>
           </div>
 
-          <!-- Compact Live SVG Price Sparkline -->
           <div class="rounded-xl bg-black/40 border border-white/10 p-3">
             <div class="flex items-center justify-between text-[11px] font-mono mb-2">
               <span class="text-slate-400">NCTO / USDT • LIVE WAVE</span>
@@ -274,51 +331,22 @@
                 </linearGradient>
               </defs>
               <path id="sparkArea" fill="url(#sparkGrad)" d="" />
-              <path id="sparkLine" fill="none" stroke="#10b981" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" d="" />
+              <path id="sparkLine" fill="none" stroke="#10b981" stroke-width="2.2" stroke-linecap="round" d="" />
               <circle id="sparkDot" cx="320" cy="32" r="3.5" fill="#10b981" />
             </svg>
           </div>
         </div>
       </section>
 
-      <!-- RIGHT COLUMN: Floating Glassmorphic Trading Terminal (Buy / Hold / Sell) -->
-      <section class="lg:col-span-5 w-full max-w-md mx-auto lg:ml-auto lg:mr-0 pointer-events-auto">
+      <!-- RIGHT COLUMN: Glassmorphic Trading, Timeline & Chat Terminal -->
+      <section class="lg:col-span-5 pointer-events-auto">
         <div class="glass-panel rounded-3xl p-5 sm:p-6">
-          <!-- Terminal Header -->
-          <div class="flex items-center justify-between mb-4">
-            <h2 class="text-base font-semibold tracking-tight text-white">Trade Terminal</h2>
-            <span class="text-[11px] font-mono text-slate-400">Drag canvas to orbit 3D</span>
-          </div>
-
-          <!-- Clear Tabs: Buy | Hold | Sell -->
-          <div class="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-black/45 border border-white/10 mb-5" role="tablist">
-            <button
-              type="button"
-              role="tab"
-              aria-selected="true"
-              data-tab="buy"
-              class="tab-btn py-2.5 rounded-xl text-xs font-semibold tracking-wide transition cursor-pointer bg-emerald-500 text-slate-950 shadow-lg shadow-emerald-500/20"
-            >
-              Buy
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected="false"
-              data-tab="hold"
-              class="tab-btn py-2.5 rounded-xl text-xs font-semibold tracking-wide transition cursor-pointer text-slate-300 hover:text-white"
-            >
-              Hold
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected="false"
-              data-tab="sell"
-              class="tab-btn py-2.5 rounded-xl text-xs font-semibold tracking-wide transition cursor-pointer text-slate-300 hover:text-white"
-            >
-              Sell
-            </button>
+          <div class="grid grid-cols-5 gap-1 p-1 rounded-2xl bg-black/45 border border-white/10 mb-5" role="tablist">
+            <button type="button" role="tab" aria-selected="true" data-tab="buy" class="tab-btn py-2 rounded-xl text-[11px] font-semibold tracking-wide transition cursor-pointer bg-emerald-500 text-slate-950 shadow-lg shadow-emerald-500/20">Buy</button>
+            <button type="button" role="tab" aria-selected="false" data-tab="hold" class="tab-btn py-2 rounded-xl text-[11px] font-semibold tracking-wide transition cursor-pointer text-slate-300 hover:text-white">Hold</button>
+            <button type="button" role="tab" aria-selected="false" data-tab="sell" class="tab-btn py-2 rounded-xl text-[11px] font-semibold tracking-wide transition cursor-pointer text-slate-300 hover:text-white">Sell</button>
+            <button type="button" role="tab" aria-selected="false" data-tab="timeline" class="tab-btn py-2 rounded-xl text-[11px] font-semibold tracking-wide transition cursor-pointer text-slate-300 hover:text-white">Feed</button>
+            <button type="button" role="tab" aria-selected="false" data-tab="chat" class="tab-btn py-2 rounded-xl text-[11px] font-semibold tracking-wide transition cursor-pointer text-slate-300 hover:text-white">Chat</button>
           </div>
 
           <!-- TAB 1: BUY -->
@@ -329,14 +357,7 @@
                 <span class="font-mono text-slate-400">Avail: <span id="buyAvailUsdt" class="text-white">$10,000.00</span></span>
               </div>
               <div class="relative">
-                <input
-                  id="buyAmount"
-                  type="number"
-                  min="0"
-                  step="any"
-                  placeholder="0.00"
-                  class="num-input w-full rounded-2xl bg-black/50 border border-white/15 focus:border-emerald-400/70 focus:outline-none px-4 py-3.5 pr-16 font-mono text-lg text-white placeholder-slate-600 transition"
-                />
+                <input id="buyAmount" type="number" min="0" step="any" placeholder="0.00" class="num-input w-full rounded-2xl bg-black/50 border border-white/15 focus:border-emerald-400/70 focus:outline-none px-4 py-3.5 pr-16 font-mono text-lg text-white placeholder-slate-600 transition" />
                 <span class="absolute right-4 top-1/2 -translate-y-1/2 text-xs font-mono font-semibold text-slate-400">USDT</span>
               </div>
               <div class="grid grid-cols-4 gap-2 mt-2.5">
@@ -362,11 +383,7 @@
               </div>
             </div>
 
-            <button
-              id="btnExecuteBuy"
-              type="button"
-              class="w-full py-3.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.99] text-slate-950 font-bold text-sm tracking-wide shadow-lg shadow-emerald-500/25 transition cursor-pointer"
-            >
+            <button id="btnExecuteBuy" type="button" class="w-full py-3.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.99] text-slate-950 font-bold text-sm tracking-wide shadow-lg shadow-emerald-500/25 transition cursor-pointer">
               Buy NCTO
             </button>
           </div>
@@ -419,14 +436,7 @@
                 <span class="font-mono text-slate-400">Avail: <span id="sellAvailNcto" class="text-cyan-300">0.00</span></span>
               </div>
               <div class="relative">
-                <input
-                  id="sellAmount"
-                  type="number"
-                  min="0"
-                  step="any"
-                  placeholder="0.00"
-                  class="num-input w-full rounded-2xl bg-black/50 border border-white/15 focus:border-red-400/70 focus:outline-none px-4 py-3.5 pr-16 font-mono text-lg text-white placeholder-slate-600 transition"
-                />
+                <input id="sellAmount" type="number" min="0" step="any" placeholder="0.00" class="num-input w-full rounded-2xl bg-black/50 border border-white/15 focus:border-red-400/70 focus:outline-none px-4 py-3.5 pr-16 font-mono text-lg text-white placeholder-slate-600 transition" />
                 <span class="absolute right-4 top-1/2 -translate-y-1/2 text-xs font-mono font-semibold text-slate-400">NCTO</span>
               </div>
               <div class="grid grid-cols-4 gap-2 mt-2.5">
@@ -452,26 +462,53 @@
               </div>
             </div>
 
-            <button
-              id="btnExecuteSell"
-              type="button"
-              class="w-full py-3.5 rounded-2xl bg-red-500 hover:bg-red-400 active:scale-[0.99] text-white font-bold text-sm tracking-wide shadow-lg shadow-red-500/25 transition cursor-pointer"
-            >
+            <button id="btnExecuteSell" type="button" class="w-full py-3.5 rounded-2xl bg-red-500 hover:bg-red-400 active:scale-[0.99] text-white font-bold text-sm tracking-wide shadow-lg shadow-red-500/25 transition cursor-pointer">
               Sell NCTO
             </button>
           </div>
+
+          <!-- TAB 4: TIMELINE -->
+          <div id="panelTimeline" class="hidden space-y-3.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="inline-flex rounded-xl bg-black/45 border border-white/10 p-0.5 text-[11px] font-mono">
+                <button id="feedFilterAll" type="button" class="px-2.5 py-1 rounded-lg bg-white/15 text-white font-semibold cursor-pointer">All</button>
+                <button id="feedFilterFollowing" type="button" class="px-2.5 py-1 rounded-lg text-slate-400 hover:text-white cursor-pointer">Following</button>
+              </div>
+              <span id="followingCountLabel" class="text-[11px] font-mono text-slate-400">0 following</span>
+            </div>
+
+            <form id="postForm" class="rounded-2xl bg-black/45 border border-white/10 p-3 space-y-2">
+              <textarea id="postInput" rows="2" maxlength="240" placeholder="Share your NCTO conviction, entry, or wave call…" class="w-full bg-transparent text-xs text-white placeholder-slate-500 resize-none focus:outline-none"></textarea>
+              <div class="flex items-center justify-between">
+                <span id="postAuthorHint" class="text-[10px] font-mono text-slate-400">Posting as @guest</span>
+                <button type="submit" class="px-3 py-1.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-semibold text-xs transition cursor-pointer">Post</button>
+              </div>
+            </form>
+
+            <div id="timelineList" class="space-y-2.5 max-h-72 overflow-y-auto feed-scroll pr-1"></div>
+          </div>
+
+          <!-- TAB 5: CHAT -->
+          <div id="panelChat" class="hidden space-y-3">
+            <div class="flex items-center gap-1.5 overflow-x-auto pb-1" id="chatThreadsBar"></div>
+            <div id="chatMessages" class="rounded-2xl bg-black/45 border border-white/10 p-3 h-60 overflow-y-auto feed-scroll space-y-2 text-xs"></div>
+            <form id="chatForm" class="flex gap-2">
+              <input id="chatInput" type="text" maxlength="280" placeholder="Message NCTO room…" class="flex-1 rounded-xl bg-black/50 border border-white/15 focus:border-cyan-400/70 focus:outline-none px-3 py-2 text-xs text-white placeholder-slate-500" />
+              <button type="submit" class="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs cursor-pointer">Send</button>
+            </form>
+          </div>
+
+          <p class="mt-4 pt-3 border-t border-white/10 text-[10px] leading-relaxed text-slate-400 font-mono">
+            Security Note: Real login enforcement, OTP verification, and RLS must live in Supabase Auth &amp; Postgres policies—never client JS alone. Demo 0x wallets &amp; 12-word seed phrases are simulated only.
+          </p>
         </div>
       </section>
     </main>
 
-    <!-- BOTTOM LEFT: Compact Toggleable Live Market Activity / Trade History Feed -->
+    <!-- BOTTOM LEFT: Compact Toggleable Live Market Activity -->
     <footer class="w-full max-w-7xl mx-auto px-4 sm:px-6 pb-4 pointer-events-none">
       <div class="glass-panel rounded-2xl max-w-md pointer-events-auto overflow-hidden">
-        <button
-          id="toggleFeedBtn"
-          type="button"
-          class="w-full px-4 py-2.5 flex items-center justify-between text-xs font-semibold text-slate-200 hover:bg-white/5 transition cursor-pointer"
-        >
+        <button id="toggleFeedBtn" type="button" class="w-full px-4 py-2.5 flex items-center justify-between text-xs font-semibold text-slate-200 hover:bg-white/5 transition cursor-pointer">
           <span class="flex items-center gap-2">
             <span class="w-1.5 h-1.5 rounded-full bg-cyan-400 live-dot"></span>
             Live Market Activity
@@ -486,76 +523,358 @@
   </div>
 
   <!-- Toast Notification -->
-  <div
-    id="toast"
-    role="status"
-    aria-live="polite"
-    class="fixed top-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-full glass-panel text-xs font-medium text-white border border-white/20 opacity-0 -translate-y-2 transition-all duration-300 pointer-events-none whitespace-nowrap"
-  ></div>
+  <div id="toast" role="status" aria-live="polite" class="fixed top-24 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-full glass-panel text-xs font-medium text-white border border-white/20 opacity-0 -translate-y-2 transition-all duration-300 pointer-events-none whitespace-nowrap"></div>
+
+  <!-- ACCOUNT, SUPABASE OTP / OAUTH & WALLET MODAL -->
+  <div id="accountModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/75 backdrop-blur-md" role="dialog" aria-modal="true" aria-label="Account and Wallet Manager">
+    <div class="glass-panel w-full max-w-lg rounded-3xl p-5 sm:p-6 space-y-4 max-h-[90vh] overflow-y-auto feed-scroll">
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="text-base font-bold text-white">Account, OTP Gate &amp; Wallet</h2>
+          <p id="authModeSubtitle" class="text-[11px] text-slate-400 font-mono">Supabase Auth + Email OTP Guard</p>
+        </div>
+        <button id="btnCloseAccountModal" type="button" class="px-2.5 py-1 rounded-xl bg-white/10 hover:bg-white/20 text-xs text-slate-200 cursor-pointer">Close</button>
+      </div>
+
+      <!-- Email OTP Re-Login Gate Banner (when active) -->
+      <div id="otpGateNotice" class="hidden rounded-2xl bg-amber-500/15 border border-amber-400/40 p-3 text-xs text-amber-100 space-y-1">
+        <div class="font-semibold">Email OTP Verification Required</div>
+        <div class="text-[11px] text-amber-200/90">Enter the 6-digit code sent to <span id="otpGateEmail" class="font-mono underline"></span> to unlock your account session.</div>
+      </div>
+
+      <!-- Supabase OAuth Buttons (Google & Apple / iPhone ID) -->
+      <div class="grid grid-cols-2 gap-2">
+        <button id="btnOAuthGoogle" type="button" class="py-2.5 px-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-semibold text-white flex items-center justify-center gap-2 cursor-pointer">
+          <span>Continue with Google</span>
+        </button>
+        <button id="btnOAuthApple" type="button" class="py-2.5 px-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-semibold text-white flex items-center justify-center gap-2 cursor-pointer">
+          <span>Apple / iPhone ID</span>
+        </button>
+      </div>
+
+      <!-- Email + 6-digit OTP Form -->
+      <div class="rounded-2xl bg-black/45 border border-white/10 p-3.5 space-y-2.5 text-xs">
+        <div class="flex items-center justify-between">
+          <span class="font-semibold text-white">Email + 6-Digit OTP Code</span>
+          <span id="otpConfigBadge" class="text-[10px] font-mono text-amber-300">OTP Guard: ON</span>
+        </div>
+        <div class="flex gap-2">
+          <input id="otpEmailInput" type="email" placeholder="you@example.com" class="flex-1 rounded-xl bg-black/60 border border-white/15 px-3 py-2 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-400" />
+          <button id="btnSendOtp" type="button" class="px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold cursor-pointer shrink-0">Send Code</button>
+        </div>
+        <div class="flex gap-2">
+          <input id="otpCodeInput" type="text" inputmode="numeric" maxlength="8" placeholder="6-digit email code" class="flex-1 rounded-xl bg-black/60 border border-white/15 px-3 py-2 font-mono text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400" />
+          <button id="btnVerifyOtp" type="button" class="px-3.5 py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-semibold cursor-pointer shrink-0">Verify &amp; Login</button>
+        </div>
+      </div>
+
+      <!-- Active Account & Seed Phrase Card -->
+      <div id="activeAccountCard" class="rounded-2xl bg-black/45 border border-white/10 p-3.5 space-y-2.5 text-xs font-mono">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <div id="modalDisplayName" class="font-sans text-sm font-bold text-white">Guest Trader</div>
+            <div id="modalHandle" class="text-[11px] text-cyan-300">@guest</div>
+          </div>
+          <button id="btnSignOutAccount" type="button" class="px-2.5 py-1 rounded-lg bg-red-500/15 hover:bg-red-500/25 border border-red-400/30 text-red-300 text-[11px] cursor-pointer">Sign Out</button>
+        </div>
+        <div class="flex items-center justify-between gap-2 bg-white/[0.04] rounded-xl px-3 py-2">
+          <span id="modalAddress" class="text-[11px] text-slate-200 break-all">0x0000...</span>
+          <button id="btnCopyAddress" type="button" class="shrink-0 px-2 py-1 rounded bg-white/10 hover:bg-white/20 text-[10px] text-white cursor-pointer">Copy</button>
+        </div>
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] uppercase tracking-wider text-slate-400">12-Word Demo Seed Phrase</span>
+            <div class="flex gap-1.5">
+              <button id="btnToggleSeed" type="button" class="px-2 py-0.5 rounded bg-white/10 text-[10px] text-cyan-300 cursor-pointer">Show</button>
+              <button id="btnCopySeed" type="button" class="px-2 py-0.5 rounded bg-white/10 text-[10px] text-white cursor-pointer">Copy</button>
+            </div>
+          </div>
+          <div id="modalSeedBox" class="rounded-xl bg-black/60 border border-white/10 p-2.5 text-[11px] text-amber-200/90 leading-relaxed select-all">••••••••••••••••••••••••••••••••</div>
+          <label class="flex items-center gap-2 text-[11px] text-slate-300 font-sans cursor-pointer">
+            <input id="chkSeedBackedUp" type="checkbox" class="rounded accent-emerald-400" />
+            <span>I have backed up this simulated seed phrase.</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- Saved Sandbox Accounts (when fallback is enabled) -->
+      <div id="savedAccountsSection">
+        <div class="text-[11px] font-mono uppercase tracking-wider text-slate-400 mb-1.5">Saved Sandbox Accounts</div>
+        <div id="savedAccountsList" class="flex flex-wrap gap-1.5"></div>
+      </div>
+
+      <!-- Create / Recover Sandbox Profile -->
+      <div class="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-black/45 border border-white/10 text-xs font-semibold">
+        <button id="authTabCreate" type="button" class="py-2 rounded-xl bg-emerald-500 text-slate-950 cursor-pointer">Create Profile</button>
+        <button id="authTabRecover" type="button" class="py-2 rounded-xl text-slate-300 hover:text-white cursor-pointer">Import Seed</button>
+      </div>
+
+      <form id="createAccountForm" class="space-y-2.5 text-xs">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <input id="accUsername" type="text" required placeholder="Username (e.g. satoshi_fan)" class="rounded-xl bg-black/50 border border-white/15 px-3 py-2 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-400" />
+          <input id="accDisplayName" type="text" required placeholder="Display Name (e.g. Alex CTO)" class="rounded-xl bg-black/50 border border-white/15 px-3 py-2 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-400" />
+        </div>
+        <input id="accHandle" type="text" required placeholder="Handle (e.g. @alexcto)" class="w-full rounded-xl bg-black/50 border border-white/15 px-3 py-2 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-400" />
+        <button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold cursor-pointer">Generate Demo Wallet &amp; Save Profile</button>
+      </form>
+
+      <form id="recoverAccountForm" class="hidden space-y-2.5 text-xs">
+        <input id="recHandle" type="text" placeholder="Handle (optional, e.g. @alexcto)" class="w-full rounded-xl bg-black/50 border border-white/15 px-3 py-2 text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400" />
+        <textarea id="recSeed" rows="2" required placeholder="Paste 12-word recovery seed phrase…" class="w-full rounded-xl bg-black/50 border border-white/15 px-3 py-2 font-mono text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400"></textarea>
+        <button type="submit" class="w-full py-2.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-bold cursor-pointer">Restore Profile From Seed</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- SETUP & GITHUB PAGES / SUPABASE SQL DRAWER MODAL -->
+  <div id="setupModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/75 backdrop-blur-md" role="dialog" aria-modal="true" aria-label="Setup Guide">
+    <div class="glass-panel w-full max-w-2xl rounded-3xl p-5 sm:p-6 space-y-4 max-h-[90vh] overflow-y-auto feed-scroll text-xs">
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="text-base font-bold text-white">GitHub Pages &amp; Supabase Setup</h2>
+          <p id="setupModalStatus" class="text-[11px] font-mono text-amber-300">Checking config…</p>
+        </div>
+        <button id="btnCloseSetupModal" type="button" class="px-2.5 py-1 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 cursor-pointer">Close</button>
+      </div>
+
+      <div class="rounded-2xl bg-black/45 border border-white/10 p-3.5 space-y-2 font-mono">
+        <div class="flex items-center justify-between">
+          <span class="text-slate-300 font-semibold">1. GitHub Pages URLs</span>
+          <button id="btnCopyUrls" type="button" class="px-2 py-0.5 rounded bg-white/10 text-[10px] text-cyan-300 cursor-pointer">Copy</button>
+        </div>
+        <div id="computedUrlGuide" class="text-[11px] text-slate-200 space-y-1"></div>
+      </div>
+
+      <div class="rounded-2xl bg-black/45 border border-white/10 p-3.5 space-y-2 font-mono">
+        <div class="flex items-center justify-between">
+          <span class="text-slate-300 font-semibold">2. Supabase SQL Schema (Tables + RLS)</span>
+          <button id="btnCopySql" type="button" class="px-2 py-0.5 rounded bg-white/10 text-[10px] text-emerald-300 cursor-pointer">Copy SQL</button>
+        </div>
+        <pre id="sqlSchemaBlock" class="text-[10px] text-slate-300 overflow-x-auto bg-black/60 p-3 rounded-xl border border-white/10 leading-relaxed">create table if not exists public.profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  username text,
+  display_name text,
+  handle text,
+  wallet_address text,
+  seed_backed_up boolean default false,
+  updated_at timestamptz default now()
+);
+
+create table if not exists public.wallets (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  usdt numeric not null default 10000,
+  ncto numeric not null default 0,
+  avg_entry numeric not null default 0,
+  hold_start bigint,
+  updated_at timestamptz default now()
+);
+
+create table if not exists public.posts (
+  id uuid primary key default gen_random_uuid(),
+  author_id uuid not null references auth.users(id) on delete cascade,
+  body text not null,
+  likes integer not null default 0,
+  created_at timestamptz default now()
+);
+
+create table if not exists public.follows (
+  follower_id uuid not null references auth.users(id) on delete cascade,
+  following_id uuid not null references auth.users(id) on delete cascade,
+  created_at timestamptz default now(),
+  primary key (follower_id, following_id)
+);
+
+create table if not exists public.messages (
+  id uuid primary key default gen_random_uuid(),
+  thread_id text not null default 'global',
+  sender_id uuid not null references auth.users(id) on delete cascade,
+  body text not null,
+  created_at timestamptz default now()
+);
+
+alter table public.profiles enable row level security;
+alter table public.wallets enable row level security;
+alter table public.posts enable row level security;
+alter table public.follows enable row level security;
+alter table public.messages enable row level security;
+
+create policy "profiles_read" on public.profiles for select using (true);
+create policy "profiles_write_own" on public.profiles for all using (auth.uid() = id) with check (auth.uid() = id);
+create policy "wallets_own" on public.wallets for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+create policy "posts_read" on public.posts for select using (true);
+create policy "posts_insert_own" on public.posts for insert with check (auth.uid() = author_id);
+create policy "follows_read" on public.follows for select using (true);
+create policy "follows_own" on public.follows for all using (auth.uid() = follower_id) with check (auth.uid() = follower_id);
+create policy "messages_auth_rw" on public.messages for all using (auth.role() = 'authenticated') with check (auth.uid() = sender_id);</pre>
+      </div>
+    </div>
+  </div>
 
   <script>
     (function () {
       "use strict";
 
       /* ======================================================================
-         1. STORAGE & PORTFOLIO STATE
+         1. CONFIG & SUPABASE CLIENT INITIALIZATION
          ====================================================================== */
-      const STORAGE_KEY = "nativecto_3d_terminal_v1";
+      const cfg = Object.assign(
+        {
+          supabaseUrl: "",
+          supabaseAnonKey: "",
+          requireEmailOtpOnLogin: true,
+          allowSandboxFallback: false,
+          githubPagesSiteUrl: "",
+          githubPagesRedirectUrl: "",
+        },
+        window.NCTO_AUTH_CONFIG || {}
+      );
+
+      const hasSupabaseConfig = Boolean(cfg.supabaseUrl && cfg.supabaseAnonKey);
+      let supabaseClient = null;
+      if (hasSupabaseConfig && window.supabase && typeof window.supabase.createClient === "function") {
+        try {
+          supabaseClient = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, {
+            auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+          });
+        } catch (err) {
+          console.error("Supabase init failed:", err);
+        }
+      }
+
+      const STORAGE_KEY = "nativecto_3d_social_terminal_v3";
       const INITIAL_USDT = 10000;
       const INITIAL_PRICE = 0.42;
       const TOTAL_SUPPLY = 100_000_000;
 
-      function loadState() {
-        try {
-          const raw = localStorage.getItem(STORAGE_KEY);
-          if (raw) {
-            const parsed = JSON.parse(raw);
-            if (typeof parsed.usdt === "number" && typeof parsed.ncto === "number") {
-              return parsed;
-            }
+      const WORDLIST = [
+        "amber","atlas","aurora","basalt","beacon","binary","breeze","cipher","cobalt","comet","crest","delta",
+        "ember","epoch","ether","falcon","fjord","flux","forge","gamma","glacier","harbor","helix","horizon",
+        "ion","jade","karma","kinetix","lagoon","ledger","lumen","matrix","meridian","monolith","nebula","nexus",
+        "nova","obsidian","omega","orbit","photon","prism","pulse","quasar","radar","rift","sage","signal",
+        "solar","spark","summit","synth","titan","token","vector","velvet","vertex","vortex","wave","zenith"
+      ];
+
+      function randomHex(byteLen) {
+        const bytes = new Uint8Array(byteLen);
+        crypto.getRandomValues(bytes);
+        return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+      }
+
+      function generateSeedPhrase() {
+        const bytes = new Uint8Array(12);
+        crypto.getRandomValues(bytes);
+        return Array.from(bytes, (b) => WORDLIST[b % WORDLIST.length]).join(" ");
+      }
+
+      function addressFromSeed(seed) {
+        let hash = 2166136261;
+        let out = "";
+        for (let round = 0; round < 5; round++) {
+          for (let i = 0; i < seed.length; i++) {
+            hash ^= seed.charCodeAt(i) + round * 31;
+            hash = Math.imul(hash, 16777619);
           }
-        } catch (e) {
-          // ignore storage errors
+          out += (hash >>> 0).toString(16).padStart(8, "0");
         }
+        return "0x" + out.slice(0, 40);
+      }
+
+      function shortAddr(addr) {
+        if (!addr || addr.length < 10) return "0x0000…0000";
+        return addr.slice(0, 6) + "…" + addr.slice(-4);
+      }
+
+      const SEED_PROFILES = [
+        { id: "u_elena", username: "elena_cto", displayName: "Elena Vance", handle: "@elena", address: "0x71c9a4e2b801f3d56c9024a18e7b52d0914f3c8a" },
+        { id: "u_marcus", username: "marcus_wave", displayName: "Marcus Chen", handle: "@marcus", address: "0x94b20f18e6c3d7a51284f093c6e1b4a728d50e19" },
+        { id: "u_sol", username: "sol_builder", displayName: "Solanaia", handle: "@sol", address: "0x38d71c6a904e2b5f8319c7d4a2e6f0815b39c4d2" },
+      ];
+
+      function createAccountRecord({ username, displayName, handle, seed, email }) {
+        const cleanHandle = handle.startsWith("@") ? handle : "@" + handle;
+        const phrase = seed || generateSeedPhrase();
         return {
+          id: "acc_" + randomHex(4),
+          email: email || "",
+          username: username.trim(),
+          displayName: displayName.trim(),
+          handle: cleanHandle.toLowerCase(),
+          seed: phrase,
+          address: addressFromSeed(phrase),
+          backedUp: false,
           usdt: INITIAL_USDT,
           ncto: 0,
           avgEntry: 0,
           holdStart: null,
+          following: ["u_elena", "u_marcus"],
           trades: [],
         };
       }
 
-      let state = loadState();
+      function defaultAppState() {
+        const guest = createAccountRecord({ username: "guest_trader", displayName: "Guest Trader", handle: "@guest" });
+        return {
+          activeAccountId: guest.id,
+          accounts: [guest],
+          otpVerifiedEmails: [],
+          pendingOtpEmail: "",
+          posts: [
+            { id: "p1", authorId: "u_elena", text: "Watching the emerald monolith pulse — buyers stepping in hard above $0.41.", likes: 18, likedBy: [], ts: Date.now() - 3600000 },
+            { id: "p2", authorId: "u_marcus", text: "Holding my NCTO bag through the wave. Low latency, zero noise.", likes: 11, likedBy: [], ts: Date.now() - 1800000 },
+            { id: "p3", authorId: "u_sol", text: "Backed up my 12-word demo seed phrase and switched to the new 0x address.", likes: 24, likedBy: [], ts: Date.now() - 600000 },
+          ],
+          chats: {
+            global: [
+              { id: "m1", senderId: "u_elena", text: "Welcome to NativeCTO room — who is holding through the next tick?", ts: Date.now() - 900000 },
+              { id: "m2", senderId: "u_marcus", text: "Right here. Drag the 3D wave to inspect the liquidity depth.", ts: Date.now() - 420000 },
+            ],
+            u_elena: [{ id: "dm1", senderId: "u_elena", text: "Hey! Saw you join the NCTO terminal.", ts: Date.now() - 300000 }],
+            u_marcus: [],
+            u_sol: [],
+          },
+        };
+      }
+
+      function loadAppState() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed.accounts) && parsed.accounts.length > 0) return parsed;
+          }
+        } catch (e) {}
+        return defaultAppState();
+      }
+
+      let appState = loadAppState();
+      function saveAppState() {
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(appState)); } catch (e) {}
+      }
+
+      function getActiveAccount() {
+        return appState.accounts.find((a) => a.id === appState.activeAccountId) || appState.accounts[0];
+      }
+
+      function getProfile(id) {
+        return appState.accounts.find((a) => a.id === id) || SEED_PROFILES.find((p) => p.id === id) || {
+          id, username: "member", displayName: "Community Member", handle: "@member", address: "0x0000000000000000000000000000000000000000"
+        };
+      }
+
       let currentPrice = INITIAL_PRICE;
-      let open24hPrice = 0.398;
+      const open24hPrice = 0.398;
       let volume24h = 14_240_000;
-      let priceHistory = Array.from({ length: 42 }, (_, i) =>
-        INITIAL_PRICE * (0.965 + Math.sin(i * 0.25) * 0.02 + Math.random() * 0.012)
-      );
+      let priceHistory = Array.from({ length: 42 }, (_, i) => INITIAL_PRICE * (0.965 + Math.sin(i * 0.25) * 0.02 + Math.random() * 0.012));
       priceHistory[priceHistory.length - 1] = currentPrice;
 
-      // Pulse state shared with Three.js loop
       let wavePulse = 0;
-      let pulseColor = new THREE.Color(0x38bdf8); // default cool cyan
-
-      function saveState() {
-        try {
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-        } catch (e) {
-          // ignore quota errors
-        }
-      }
+      const pulseColor = new THREE.Color(0x38bdf8);
 
       /* ======================================================================
          2. THREE.JS "03 REAL-TIME" MONOLITH WAVE SCENE
          ====================================================================== */
       const canvas = document.getElementById("webgl-canvas");
-      const renderer = new THREE.WebGLRenderer({
-        canvas,
-        antialias: true,
-        powerPreference: "high-performance",
-      });
+      const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
       renderer.setSize(window.innerWidth, window.innerHeight);
       renderer.setClearColor(0x050608, 1);
@@ -563,18 +882,10 @@
       const scene = new THREE.Scene();
       scene.fog = new THREE.FogExp2(0x050608, 0.048);
 
-      const camera = new THREE.PerspectiveCamera(
-        46,
-        window.innerWidth / window.innerHeight,
-        0.1,
-        120
-      );
+      const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.1, 120);
       camera.position.set(0, 8.2, 16.5);
 
-      // Lighting
-      const ambientLight = new THREE.AmbientLight(0x334155, 0.65);
-      scene.add(ambientLight);
-
+      scene.add(new THREE.AmbientLight(0x334155, 0.65));
       const rimLightLeft = new THREE.DirectionalLight(0x38bdf8, 1.35);
       rimLightLeft.position.set(-14, 10, -10);
       scene.add(rimLightLeft);
@@ -587,42 +898,24 @@
       eventLight.position.set(0, 5.5, 2);
       scene.add(eventLight);
 
-      // Subtle glow reflection plane beneath monoliths
-      const floorGeo = new THREE.PlaneGeometry(80, 80);
-      const floorMat = new THREE.MeshStandardMaterial({
-        color: 0x06080d,
-        metalness: 0.9,
-        roughness: 0.25,
-      });
-      const floor = new THREE.Mesh(floorGeo, floorMat);
+      const floor = new THREE.Mesh(
+        new THREE.PlaneGeometry(80, 80),
+        new THREE.MeshStandardMaterial({ color: 0x06080d, metalness: 0.9, roughness: 0.25 })
+      );
       floor.rotation.x = -Math.PI / 2;
       floor.position.y = -2.2;
       scene.add(floor);
 
-      // 28x28 InstancedMesh of dark architectural monolith pillars
       const GRID = 28;
       const COUNT = GRID * GRID;
       const SPACING = 1.06;
 
-      const pillarGeo = new THREE.BoxGeometry(0.84, 5.4, 0.84);
-      const pillarMat = new THREE.MeshStandardMaterial({
-        color: 0x0c1018,
-        metalness: 0.82,
-        roughness: 0.24,
-      });
-      const monoliths = new THREE.InstancedMesh(pillarGeo, pillarMat, COUNT);
+      const pillarMat = new THREE.MeshStandardMaterial({ color: 0x0c1018, metalness: 0.82, roughness: 0.24 });
+      const monoliths = new THREE.InstancedMesh(new THREE.BoxGeometry(0.84, 5.4, 0.84), pillarMat, COUNT);
       scene.add(monoliths);
 
-      // Subtle glowing top cap edges for crisp rim highlights
-      const capGeo = new THREE.BoxGeometry(0.85, 0.06, 0.85);
-      const capMat = new THREE.MeshStandardMaterial({
-        color: 0x1e293b,
-        emissive: 0x38bdf8,
-        emissiveIntensity: 0.42,
-        metalness: 0.95,
-        roughness: 0.15,
-      });
-      const caps = new THREE.InstancedMesh(capGeo, capMat, COUNT);
+      const capMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, emissive: 0x38bdf8, emissiveIntensity: 0.42, metalness: 0.95, roughness: 0.15 });
+      const caps = new THREE.InstancedMesh(new THREE.BoxGeometry(0.85, 0.06, 0.85), capMat, COUNT);
       scene.add(caps);
 
       const dummy = new THREE.Object3D();
@@ -631,51 +924,21 @@
         for (let c = 0; c < GRID; c++) {
           const x = (c - (GRID - 1) / 2) * SPACING;
           const z = (r - (GRID - 1) / 2) * SPACING - 2;
-          pillarMeta.push({
-            x,
-            z,
-            dist: Math.hypot(x * 0.72, z + 2),
-            phase: c * 0.26 + r * 0.22,
-          });
+          pillarMeta.push({ x, z, dist: Math.hypot(x * 0.72, z + 2), phase: c * 0.26 + r * 0.22 });
         }
       }
 
-      // Orbit & parallax state
-      let isDragging = false;
-      let prevX = 0;
-      let prevY = 0;
-      let targetYaw = 0;
-      let targetPitch = 0.42;
-      let yaw = 0;
-      let pitch = 0.42;
-      let mouseX = 0;
-      let mouseY = 0;
-
-      canvas.addEventListener("pointerdown", (e) => {
-        isDragging = true;
-        prevX = e.clientX;
-        prevY = e.clientY;
-        canvas.setPointerCapture(e.pointerId);
-      });
-
+      let isDragging = false, prevX = 0, prevY = 0, targetYaw = 0, targetPitch = 0.42, yaw = 0, pitch = 0.42, mouseX = 0, mouseY = 0;
+      canvas.addEventListener("pointerdown", (e) => { isDragging = true; prevX = e.clientX; prevY = e.clientY; canvas.setPointerCapture(e.pointerId); });
       window.addEventListener("pointermove", (e) => {
         mouseX = (e.clientX / window.innerWidth - 0.5) * 2;
         mouseY = (e.clientY / window.innerHeight - 0.5) * 2;
-
         if (!isDragging) return;
-        const dx = e.clientX - prevX;
-        const dy = e.clientY - prevY;
-        prevX = e.clientX;
-        prevY = e.clientY;
-
-        targetYaw += dx * 0.0045;
-        targetPitch = Math.max(0.18, Math.min(0.95, targetPitch + dy * 0.0035));
+        targetYaw += (e.clientX - prevX) * 0.0045;
+        targetPitch = Math.max(0.18, Math.min(0.95, targetPitch + (e.clientY - prevY) * 0.0035));
+        prevX = e.clientX; prevY = e.clientY;
       });
-
-      window.addEventListener("pointerup", () => {
-        isDragging = false;
-      });
-
+      window.addEventListener("pointerup", () => { isDragging = false; });
       window.addEventListener("resize", () => {
         camera.aspect = window.innerWidth / window.innerHeight;
         camera.updateProjectionMatrix();
@@ -691,106 +954,122 @@
       function animate() {
         requestAnimationFrame(animate);
         const t = clock.getElapsedTime();
-
-        // Decay pulse smoothly
         wavePulse *= 0.965;
-        const baseCyan = new THREE.Color(0x38bdf8);
-        const activeColor = baseCyan.clone().lerp(pulseColor, Math.min(1, wavePulse));
-
+        const activeColor = new THREE.Color(0x38bdf8).lerp(pulseColor, Math.min(1, wavePulse));
         eventLight.color.copy(activeColor);
         eventLight.intensity = 2.0 + wavePulse * 3.8;
         capMat.emissive.copy(activeColor);
         capMat.emissiveIntensity = 0.32 + wavePulse * 1.15;
 
-        // Smooth camera orbit + subtle mouse parallax
         yaw += (targetYaw + mouseX * 0.08 - yaw) * 0.05;
         pitch += (targetPitch + mouseY * 0.05 - pitch) * 0.05;
-
         const radius = 17.8;
-        camera.position.x = Math.sin(yaw) * Math.cos(pitch) * radius;
-        camera.position.y = Math.sin(pitch) * radius + 1.2;
-        camera.position.z = Math.cos(yaw) * Math.cos(pitch) * radius;
+        camera.position.set(Math.sin(yaw) * Math.cos(pitch) * radius, Math.sin(pitch) * radius + 1.2, Math.cos(yaw) * Math.cos(pitch) * radius);
         camera.lookAt(0, -1.2, -1.5);
 
-        // Update 28x28 monolith wave
         const amp = 1.05 + wavePulse * 1.15;
         for (let i = 0; i < COUNT; i++) {
           const p = pillarMeta[i];
-          const wave =
-            Math.sin(t * 1.35 - p.dist * 0.42) * 0.65 +
-            Math.cos(t * 0.95 + p.phase) * 0.35;
+          const wave = Math.sin(t * 1.35 - p.dist * 0.42) * 0.65 + Math.cos(t * 0.95 + p.phase) * 0.35;
           const yCenter = -2.8 + wave * amp;
-
           dummy.position.set(p.x, yCenter, p.z);
-          dummy.scale.set(1, 1, 1);
           dummy.updateMatrix();
           monoliths.setMatrixAt(i, dummy.matrix);
-
           dummy.position.set(p.x, yCenter + 2.71, p.z);
           dummy.updateMatrix();
           caps.setMatrixAt(i, dummy.matrix);
         }
         monoliths.instanceMatrix.needsUpdate = true;
         caps.instanceMatrix.needsUpdate = true;
-
         renderer.render(scene, camera);
       }
 
       /* ======================================================================
-         3. UI HELPERS & FORMATTING
+         3. UI HELPERS, SETUP STATUS & SUPABASE SYNC
          ====================================================================== */
       const $ = (id) => document.getElementById(id);
-
-      const fmtUsd = (n) =>
-        "$" + Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-      const fmtPrice = (n) =>
-        "$" + Number(n).toFixed(4);
-      const fmtNcto = (n) =>
-        Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-      const fmtShortUsd = (n) =>
-        n >= 1e6 ? `$${(n / 1e6).toFixed(2)}M` : `$${(n / 1e3).toFixed(1)}K`;
+      const fmtUsd = (n) => "$" + Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const fmtPrice = (n) => "$" + Number(n).toFixed(4);
+      const fmtNcto = (n) => Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const fmtShortUsd = (n) => (n >= 1e6 ? `$${(n / 1e6).toFixed(2)}M` : `$${(n / 1e3).toFixed(1)}K`);
 
       let toastTimer = null;
       function showToast(msg, tone = "neutral") {
         const el = $("toast");
         el.textContent = msg;
         el.classList.remove("border-emerald-400/50", "border-red-400/50", "border-white/20");
-        if (tone === "buy") el.classList.add("border-emerald-400/50");
-        else if (tone === "sell") el.classList.add("border-red-400/50");
-        else el.classList.add("border-white/20");
-
+        el.classList.add(tone === "buy" ? "border-emerald-400/50" : tone === "sell" ? "border-red-400/50" : "border-white/20");
         el.classList.add("toast-enter");
         clearTimeout(toastTimer);
-        toastTimer = setTimeout(() => {
-          el.classList.remove("toast-enter");
-        }, 2500);
+        toastTimer = setTimeout(() => el.classList.remove("toast-enter"), 2600);
       }
 
-      function formatDuration(ms) {
-        if (!ms || ms <= 0) return "00:00:00";
-        const totalSec = Math.floor(ms / 1000);
-        const h = String(Math.floor(totalSec / 3600)).padStart(2, "0");
-        const m = String(Math.floor((totalSec % 3600) / 60)).padStart(2, "0");
-        const s = String(totalSec % 60).padStart(2, "0");
-        return `${h}:${m}:${s}`;
+      function renderSetupStatus() {
+        const live = Boolean(supabaseClient);
+        $("setupStatusDot").className = `w-2 h-2 rounded-full ${live ? "bg-emerald-400" : "bg-amber-400"}`;
+        $("setupStatusLabel").textContent = live ? "Supabase Live" : "Sandbox Preview";
+        $("setupBannerText").textContent = live
+          ? `Connected to ${cfg.supabaseUrl} • Email OTP Guard: ${cfg.requireEmailOtpOnLogin ? "ON" : "OFF"}`
+          : "Supabase URL & Publishable key not set — running in Sandbox Preview. Open Setup for GitHub Pages URLs & SQL.";
+        $("setupModalStatus").textContent = live
+          ? `Connected: ${cfg.supabaseUrl}`
+          : "Not configured yet (Sandbox Preview). Paste supabaseUrl & supabaseAnonKey into window.NCTO_AUTH_CONFIG.";
+
+        const origin = window.location.origin.startsWith("http") ? window.location.origin : "https://YOUR-USERNAME.github.io";
+        const siteUrl = cfg.githubPagesSiteUrl || `${origin}/YOUR-REPO/`;
+        const redirectUrl = cfg.githubPagesRedirectUrl || siteUrl;
+        const callbackUrl = hasSupabaseConfig ? `${cfg.supabaseUrl.replace(/\/$/, "")}/auth/v1/callback` : "https://YOUR-PROJECT-REF.supabase.co/auth/v1/callback";
+
+        $("computedUrlGuide").innerHTML = `
+          <div>Site URL: <span class="text-cyan-300">${siteUrl}</span></div>
+          <div>Redirect URL: <span class="text-cyan-300">${redirectUrl}</span></div>
+          <div>Google Callback URI: <span class="text-emerald-300">${callbackUrl}</span></div>
+        `;
+        $("otpConfigBadge").textContent = `OTP Guard: ${cfg.requireEmailOtpOnLogin ? "ON" : "OFF"}`;
+        $("savedAccountsSection").classList.toggle("hidden", live && !cfg.allowSandboxFallback);
+      }
+
+      function canUseSandboxFallback() {
+        return !supabaseClient || Boolean(cfg.allowSandboxFallback);
+      }
+
+      async function syncPostToSupabase(post) {
+        if (!supabaseClient) return;
+        const { data: { user } } = await supabaseClient.auth.getUser();
+        if (!user) return;
+        await supabaseClient.from("posts").insert({ author_id: user.id, body: post.text, likes: 0 });
+      }
+
+      async function syncChatToSupabase(threadId, text) {
+        if (!supabaseClient) return;
+        const { data: { user } } = await supabaseClient.auth.getUser();
+        if (!user) return;
+        await supabaseClient.from("messages").insert({ thread_id: threadId, sender_id: user.id, body: text });
+      }
+
+      async function syncWalletToSupabase(acc) {
+        if (!supabaseClient) return;
+        const { data: { user } } = await supabaseClient.auth.getUser();
+        if (!user) return;
+        await supabaseClient.from("wallets").upsert({
+          user_id: user.id,
+          usdt: acc.usdt,
+          ncto: acc.ncto,
+          avg_entry: acc.avgEntry,
+          hold_start: acc.holdStart,
+          updated_at: new Date().toISOString(),
+        });
       }
 
       /* ======================================================================
-         4. RENDER SPARKLINE, STATS & TRADE FEED
+         4. TRADING, SPARKLINE & FEED
          ====================================================================== */
       function renderSparkline() {
         const min = Math.min(...priceHistory);
         const max = Math.max(...priceHistory);
         const span = Math.max(0.0001, max - min);
-        const W = 320;
-        const H = 64;
-
-        const pts = priceHistory.map((p, i) => {
-          const x = (i / (priceHistory.length - 1)) * W;
-          const y = H - 6 - ((p - min) / span) * (H - 12);
-          return [x, y];
-        });
-
+        const W = 320, H = 64;
+        const pts = priceHistory.map((p, i) => [(i / (priceHistory.length - 1)) * W, H - 6 - ((p - min) / span) * (H - 12)]);
         const lineD = pts.map((pt, i) => `${i === 0 ? "M" : "L"}${pt[0].toFixed(1)},${pt[1].toFixed(1)}`).join(" ");
         const areaD = `${lineD} L${W},${H} L0,${H} Z`;
         const isUp = priceHistory[priceHistory.length - 1] >= priceHistory[0];
@@ -807,42 +1086,51 @@
       }
 
       function renderTradeFeed() {
-        const container = $("tradeFeedList");
-        const recent = state.trades.slice(0, 14);
-        if (!recent.length) {
-          container.innerHTML = `<div class="text-slate-500 text-center py-2">Waiting for market fills…</div>`;
-          return;
-        }
-        container.innerHTML = recent
-          .map((t) => {
-            const isBuy = t.side === "BUY";
-            const badgeClass = isBuy ? "text-emerald-400" : "text-red-400";
-            const userTag = t.isUser
-              ? `<span class="ml-1 px-1 py-0.2 rounded bg-cyan-500/20 text-cyan-300 text-[9px]">YOU</span>`
-              : "";
-            return `
-              <div class="flex items-center justify-between py-1 border-b border-white/[0.05] last:border-0">
-                <div class="flex items-center">
-                  <span class="${badgeClass} font-semibold w-9">${t.side}</span>
-                  <span class="text-slate-200">${fmtNcto(t.amount)}</span>
-                  ${userTag}
-                </div>
-                <div class="flex items-center gap-3">
-                  <span class="text-slate-300">${fmtPrice(t.price)}</span>
-                  <span class="text-slate-500 text-[10px]">${t.time}</span>
-                </div>
-              </div>
-            `;
-          })
-          .join("");
+        const acc = getActiveAccount();
+        const recent = (acc.trades || []).slice(0, 14);
+        $("tradeFeedList").innerHTML = recent.length
+          ? recent.map((t) => {
+              const isBuy = t.side === "BUY";
+              return `<div class="flex items-center justify-between py-1 border-b border-white/[0.05] last:border-0">
+                <div class="flex items-center"><span class="${isBuy ? "text-emerald-400" : "text-red-400"} font-semibold w-9">${t.side}</span><span class="text-slate-200">${fmtNcto(t.amount)}</span>${t.isUser ? `<span class="ml-1 px-1 rounded bg-cyan-500/20 text-cyan-300 text-[9px]">YOU</span>` : ""}</div>
+                <div class="flex items-center gap-3"><span class="text-slate-300">${fmtPrice(t.price)}</span><span class="text-slate-500 text-[10px]">${t.time}</span></div>
+              </div>`;
+            }).join("")
+          : `<div class="text-slate-500 text-center py-2">Waiting for market fills…</div>`;
+      }
+
+      function updateBuyPreview() {
+        const usdtAmt = parseFloat($("buyAmount").value) || 0;
+        const impact = Math.min(0.045, usdtAmt / 220_000);
+        const execPrice = currentPrice * (1 + impact);
+        $("buyEstNcto").textContent = `${fmtNcto(usdtAmt > 0 ? usdtAmt / execPrice : 0)} NCTO`;
+        $("buyExecPrice").textContent = fmtPrice(execPrice);
+        $("buyImpact").textContent = `+${(impact * 100).toFixed(2)}%`;
+      }
+
+      function updateSellPreview() {
+        const acc = getActiveAccount();
+        const nctoAmt = parseFloat($("sellAmount").value) || 0;
+        const grossUsdt = nctoAmt * currentPrice;
+        const impact = Math.min(0.045, grossUsdt / 220_000);
+        const execPrice = currentPrice * (1 - impact);
+        const estUsdt = nctoAmt * execPrice;
+        const costBasis = nctoAmt * acc.avgEntry;
+        const pnl = nctoAmt > 0 && acc.avgEntry > 0 ? estUsdt - costBasis : 0;
+        const pnlPct = costBasis > 0 ? (pnl / costBasis) * 100 : 0;
+        $("sellEstUsdt").textContent = fmtUsd(estUsdt);
+        $("sellImpact").textContent = `-${(impact * 100).toFixed(2)}%`;
+        const sign = pnl > 0 ? "+" : "";
+        $("sellPnlPreview").textContent = `${sign}${fmtUsd(pnl)} (${sign}${pnlPct.toFixed(2)}%)`;
+        $("sellPnlPreview").className = pnl > 0 ? "text-emerald-400 font-semibold" : pnl < 0 ? "text-red-400 font-semibold" : "text-slate-300 font-semibold";
       }
 
       function updateUI() {
+        const acc = getActiveAccount();
         const changePct = ((currentPrice - open24hPrice) / open24hPrice) * 100;
         const changeStr = `${changePct >= 0 ? "+" : ""}${changePct.toFixed(2)}%`;
         const changeColor = changePct >= 0 ? "text-emerald-400" : "text-red-400";
 
-        // Nav & Mobile Ticker
         $("navPrice").textContent = fmtPrice(currentPrice);
         $("mobPrice").textContent = fmtPrice(currentPrice);
         $("navChange").textContent = changeStr;
@@ -853,212 +1141,418 @@
         $("mobVolume").textContent = fmtShortUsd(volume24h);
         $("navMcap").textContent = fmtShortUsd(currentPrice * TOTAL_SUPPLY);
 
-        $("navUsdt").textContent = fmtUsd(state.usdt);
-        $("navNcto").textContent = fmtNcto(state.ncto);
-        $("buyAvailUsdt").textContent = fmtUsd(state.usdt);
-        $("sellAvailNcto").textContent = fmtNcto(state.ncto);
+        $("navHandle").textContent = acc.handle;
+        $("navAvatar").textContent = (acc.displayName || "G").slice(0, 1).toUpperCase();
+        $("navAddrShort").textContent = shortAddr(acc.address);
+        $("navUsdt").textContent = fmtUsd(acc.usdt);
+        $("navNcto").textContent = fmtNcto(acc.ncto);
+        $("buyAvailUsdt").textContent = fmtUsd(acc.usdt);
+        $("sellAvailNcto").textContent = fmtNcto(acc.ncto);
 
-        // Holdings & PnL
-        const holdingsVal = state.ncto * currentPrice;
-        const costBasis = state.ncto * state.avgEntry;
-        const pnlUsd = state.ncto > 0 ? holdingsVal - costBasis : 0;
+        const holdingsVal = acc.ncto * currentPrice;
+        const costBasis = acc.ncto * acc.avgEntry;
+        const pnlUsd = acc.ncto > 0 ? holdingsVal - costBasis : 0;
         const pnlPct = costBasis > 0 ? (pnlUsd / costBasis) * 100 : 0;
         const pnlClass = pnlUsd > 0 ? "text-emerald-400" : pnlUsd < 0 ? "text-red-400" : "text-slate-300";
         const pnlSign = pnlUsd > 0 ? "+" : "";
 
-        $("statHoldings").textContent = `${fmtNcto(state.ncto)} NCTO`;
+        $("statHoldings").textContent = `${fmtNcto(acc.ncto)} NCTO`;
         $("statHoldingsValue").textContent = fmtUsd(holdingsVal);
-        $("statAvgEntry").textContent = state.ncto > 0 ? fmtPrice(state.avgEntry) : "—";
+        $("statAvgEntry").textContent = acc.ncto > 0 ? fmtPrice(acc.avgEntry) : "—";
         $("statPnl").textContent = `${pnlSign}${fmtUsd(pnlUsd)}`;
         $("statPnl").className = `font-mono text-sm sm:text-base font-semibold mt-0.5 ${pnlClass}`;
         $("statPnlPct").textContent = `${pnlSign}${pnlPct.toFixed(2)}%`;
         $("statPnlPct").className = `font-mono text-[11px] ${pnlClass}`;
 
-        // Hold Tab Details
-        $("holdBag").textContent = `${fmtNcto(state.ncto)} NCTO`;
-        $("holdAvgEntry").textContent = state.ncto > 0 ? fmtPrice(state.avgEntry) : "—";
+        $("holdBag").textContent = `${fmtNcto(acc.ncto)} NCTO`;
+        $("holdAvgEntry").textContent = acc.ncto > 0 ? fmtPrice(acc.avgEntry) : "—";
         $("holdValue").textContent = fmtUsd(holdingsVal);
         $("holdPnlUsd").textContent = `${pnlSign}${fmtUsd(pnlUsd)}`;
         $("holdPnlUsd").className = `font-semibold ${pnlClass}`;
         $("holdPnlPct").textContent = `${pnlSign}${pnlPct.toFixed(2)}%`;
 
-        if (state.ncto > 0 && state.holdStart) {
-          const heldMs = Date.now() - state.holdStart;
-          $("holdTimer").textContent = `Hold Time: ${formatDuration(heldMs)}`;
-          const heldSec = heldMs / 1000;
-          const pct = Math.min(100, (heldSec / 120) * 100);
-          $("holdProgressBar").style.width = `${pct}%`;
-
-          if (heldSec >= 120) $("holdTierName").textContent = "💎 Diamond Hands";
-          else if (heldSec >= 30) $("holdTierName").textContent = "🥉 Bronze Holder";
-          else $("holdTierName").textContent = "📄 Paper Hands";
+        if (acc.ncto > 0 && acc.holdStart) {
+          const heldSec = Math.floor((Date.now() - acc.holdStart) / 1000);
+          const h = String(Math.floor(heldSec / 3600)).padStart(2, "0");
+          const m = String(Math.floor((heldSec % 3600) / 60)).padStart(2, "0");
+          const s = String(heldSec % 60).padStart(2, "0");
+          $("holdTimer").textContent = `Hold Time: ${h}:${m}:${s}`;
+          $("holdProgressBar").style.width = `${Math.min(100, (heldSec / 120) * 100)}%`;
+          $("holdTierName").textContent = heldSec >= 120 ? "💎 Diamond Hands" : heldSec >= 30 ? "🥉 Bronze Holder" : "📄 Paper Hands";
         } else {
           $("holdTierName").textContent = "No Position";
           $("holdTimer").textContent = "Hold Time: 00:00:00";
           $("holdProgressBar").style.width = "0%";
         }
 
-        // Refresh Buy/Sell previews
         updateBuyPreview();
         updateSellPreview();
         renderSparkline();
       }
 
       /* ======================================================================
-         5. BUY / HOLD / SELL TABS & EXECUTION
+         5. TABS, TRADES, TIMELINE, CHAT & SUPABASE AUTH
          ====================================================================== */
       const tabBtns = document.querySelectorAll(".tab-btn");
       function switchTab(tab) {
-        $("panelBuy").classList.toggle("hidden", tab !== "buy");
-        $("panelHold").classList.toggle("hidden", tab !== "hold");
-        $("panelSell").classList.toggle("hidden", tab !== "sell");
-
+        ["buy", "hold", "sell", "timeline", "chat"].forEach((t) => {
+          $("panel" + t[0].toUpperCase() + t.slice(1)).classList.toggle("hidden", t !== tab);
+        });
         tabBtns.forEach((btn) => {
           const active = btn.dataset.tab === tab;
           btn.setAttribute("aria-selected", String(active));
-          btn.className = "tab-btn py-2.5 rounded-xl text-xs font-semibold tracking-wide transition cursor-pointer";
+          btn.className = "tab-btn py-2 rounded-xl text-[11px] font-semibold tracking-wide transition cursor-pointer";
           if (active) {
             if (tab === "buy") btn.classList.add("bg-emerald-500", "text-slate-950", "shadow-lg", "shadow-emerald-500/20");
-            if (tab === "hold") btn.classList.add("bg-cyan-500", "text-slate-950", "shadow-lg", "shadow-cyan-500/20");
-            if (tab === "sell") btn.classList.add("bg-red-500", "text-white", "shadow-lg", "shadow-red-500/20");
+            else if (tab === "hold") btn.classList.add("bg-cyan-500", "text-slate-950", "shadow-lg", "shadow-cyan-500/20");
+            else if (tab === "sell") btn.classList.add("bg-red-500", "text-white", "shadow-lg", "shadow-red-500/20");
+            else btn.classList.add("bg-white/20", "text-white");
           } else {
             btn.classList.add("text-slate-300", "hover:text-white");
           }
         });
       }
-
       tabBtns.forEach((btn) => btn.addEventListener("click", () => switchTab(btn.dataset.tab)));
-
-      function updateBuyPreview() {
-        const usdtAmt = parseFloat($("buyAmount").value) || 0;
-        const impact = Math.min(0.045, usdtAmt / 220_000);
-        const execPrice = currentPrice * (1 + impact);
-        const estNcto = usdtAmt > 0 ? usdtAmt / execPrice : 0;
-
-        $("buyEstNcto").textContent = `${fmtNcto(estNcto)} NCTO`;
-        $("buyExecPrice").textContent = fmtPrice(execPrice);
-        $("buyImpact").textContent = `+${(impact * 100).toFixed(2)}%`;
-      }
-
-      function updateSellPreview() {
-        const nctoAmt = parseFloat($("sellAmount").value) || 0;
-        const grossUsdt = nctoAmt * currentPrice;
-        const impact = Math.min(0.045, grossUsdt / 220_000);
-        const execPrice = currentPrice * (1 - impact);
-        const estUsdt = nctoAmt * execPrice;
-        const costBasis = nctoAmt * state.avgEntry;
-        const pnl = nctoAmt > 0 && state.avgEntry > 0 ? estUsdt - costBasis : 0;
-        const pnlPct = costBasis > 0 ? (pnl / costBasis) * 100 : 0;
-
-        $("sellEstUsdt").textContent = fmtUsd(estUsdt);
-        $("sellImpact").textContent = `-${(impact * 100).toFixed(2)}%`;
-        const sign = pnl > 0 ? "+" : "";
-        $("sellPnlPreview").textContent = `${sign}${fmtUsd(pnl)} (${sign}${pnlPct.toFixed(2)}%)`;
-        $("sellPnlPreview").className =
-          pnl > 0 ? "text-emerald-400 font-semibold" : pnl < 0 ? "text-red-400 font-semibold" : "text-slate-300 font-semibold";
-      }
 
       $("buyAmount").addEventListener("input", updateBuyPreview);
       $("sellAmount").addEventListener("input", updateSellPreview);
-
-      document.querySelectorAll(".buy-pct").forEach((b) =>
-        b.addEventListener("click", () => {
-          const val = state.usdt * parseFloat(b.dataset.buyPct);
-          $("buyAmount").value = val > 0 ? val.toFixed(2) : "";
-          updateBuyPreview();
-        })
-      );
-
-      document.querySelectorAll(".sell-pct").forEach((b) =>
-        b.addEventListener("click", () => {
-          const val = state.ncto * parseFloat(b.dataset.sellPct);
-          $("sellAmount").value = val > 0 ? val.toFixed(2) : "";
-          updateSellPreview();
-        })
-      );
+      document.querySelectorAll(".buy-pct").forEach((b) => b.addEventListener("click", () => {
+        const val = getActiveAccount().usdt * parseFloat(b.dataset.buyPct);
+        $("buyAmount").value = val > 0 ? val.toFixed(2) : "";
+        updateBuyPreview();
+      }));
+      document.querySelectorAll(".sell-pct").forEach((b) => b.addEventListener("click", () => {
+        const val = getActiveAccount().ncto * parseFloat(b.dataset.sellPct);
+        $("sellAmount").value = val > 0 ? val.toFixed(2) : "";
+        updateSellPreview();
+      }));
 
       function addTrade(side, amount, price, isUser = false) {
-        const now = new Date();
-        const time = now.toTimeString().slice(0, 8);
-        state.trades.unshift({ side, amount, price, time, isUser });
-        if (state.trades.length > 32) state.trades.length = 32;
+        const acc = getActiveAccount();
+        acc.trades.unshift({ side, amount, price, time: new Date().toTimeString().slice(0, 8), isUser });
+        if (acc.trades.length > 32) acc.trades.length = 32;
         renderTradeFeed();
       }
 
-      // Execute Buy
       $("btnExecuteBuy").addEventListener("click", () => {
+        const acc = getActiveAccount();
         const usdtAmt = parseFloat($("buyAmount").value);
         if (!usdtAmt || usdtAmt <= 0) return showToast("Enter a valid USDT amount");
-        if (usdtAmt > state.usdt + 0.001) return showToast("Insufficient USDT balance");
-
-        const actualUsdt = Math.min(usdtAmt, state.usdt);
-        const impact = Math.min(0.045, actualUsdt / 220_000);
+        if (usdtAmt > acc.usdt + 0.001) return showToast("Insufficient USDT balance");
+        const impact = Math.min(0.045, usdtAmt / 220_000);
         const execPrice = currentPrice * (1 + impact);
-        const boughtNcto = actualUsdt / execPrice;
-
-        const prevCost = state.ncto * state.avgEntry;
-        const newNcto = state.ncto + boughtNcto;
-        state.avgEntry = (prevCost + actualUsdt) / newNcto;
-        state.ncto = newNcto;
-        state.usdt = Math.max(0, state.usdt - actualUsdt);
-        if (!state.holdStart) state.holdStart = Date.now();
-
+        const bought = usdtAmt / execPrice;
+        acc.avgEntry = (acc.ncto * acc.avgEntry + usdtAmt) / (acc.ncto + bought);
+        acc.ncto += bought;
+        acc.usdt = Math.max(0, acc.usdt - usdtAmt);
+        if (!acc.holdStart) acc.holdStart = Date.now();
         currentPrice = execPrice;
-        volume24h += actualUsdt;
+        volume24h += usdtAmt;
         priceHistory.push(currentPrice);
         if (priceHistory.length > 48) priceHistory.shift();
-
-        addTrade("BUY", boughtNcto, execPrice, true);
+        addTrade("BUY", bought, execPrice, true);
         triggerMarketPulse(true, 1.35);
-        saveState();
+        saveAppState();
+        syncWalletToSupabase(acc);
         $("buyAmount").value = "";
         updateUI();
-        showToast(`Bought ${fmtNcto(boughtNcto)} NCTO @ ${fmtPrice(execPrice)}`, "buy");
+        showToast(`Bought ${fmtNcto(bought)} NCTO @ ${fmtPrice(execPrice)}`, "buy");
       });
 
-      // Execute Sell
       $("btnExecuteSell").addEventListener("click", () => {
+        const acc = getActiveAccount();
         const nctoAmt = parseFloat($("sellAmount").value);
         if (!nctoAmt || nctoAmt <= 0) return showToast("Enter a valid NCTO amount");
-        if (nctoAmt > state.ncto + 0.001) return showToast("Insufficient NCTO balance");
-
-        const actualNcto = Math.min(nctoAmt, state.ncto);
-        const grossUsdt = actualNcto * currentPrice;
-        const impact = Math.min(0.045, grossUsdt / 220_000);
+        if (nctoAmt > acc.ncto + 0.001) return showToast("Insufficient NCTO balance");
+        const gross = nctoAmt * currentPrice;
+        const impact = Math.min(0.045, gross / 220_000);
         const execPrice = currentPrice * (1 - impact);
-        const receivedUsdt = actualNcto * execPrice;
-
-        state.ncto = Math.max(0, state.ncto - actualNcto);
-        state.usdt += receivedUsdt;
-        if (state.ncto < 0.0001) {
-          state.ncto = 0;
-          state.avgEntry = 0;
-          state.holdStart = null;
-        }
-
+        const received = nctoAmt * execPrice;
+        acc.ncto = Math.max(0, acc.ncto - nctoAmt);
+        acc.usdt += received;
+        if (acc.ncto < 0.0001) { acc.ncto = 0; acc.avgEntry = 0; acc.holdStart = null; }
         currentPrice = Math.max(0.05, execPrice);
-        volume24h += receivedUsdt;
+        volume24h += received;
         priceHistory.push(currentPrice);
         if (priceHistory.length > 48) priceHistory.shift();
-
-        addTrade("SELL", actualNcto, execPrice, true);
+        addTrade("SELL", nctoAmt, execPrice, true);
         triggerMarketPulse(false, 1.35);
-        saveState();
+        saveAppState();
+        syncWalletToSupabase(acc);
         $("sellAmount").value = "";
         updateUI();
-        showToast(`Sold ${fmtNcto(actualNcto)} NCTO for ${fmtUsd(receivedUsdt)}`, "sell");
+        showToast(`Sold ${fmtNcto(nctoAmt)} NCTO for ${fmtUsd(received)}`, "sell");
       });
 
-      // Reset Wallet
       $("btnResetWallet").addEventListener("click", () => {
-        state = { usdt: INITIAL_USDT, ncto: 0, avgEntry: 0, holdStart: null, trades: [] };
-        saveState();
-        updateUI();
-        renderTradeFeed();
-        showToast("Wallet reset to $10,000.00 USDT");
+        const acc = getActiveAccount();
+        acc.usdt = INITIAL_USDT; acc.ncto = 0; acc.avgEntry = 0; acc.holdStart = null; acc.trades = [];
+        saveAppState(); syncWalletToSupabase(acc); updateUI(); renderTradeFeed();
+        showToast(`Reset ${acc.handle} wallet to $10,000.00 USDT`);
       });
 
-      // Toggle Feed
+      // Setup modal
+      function openSetupModal() { renderSetupStatus(); $("setupModal").classList.remove("hidden"); $("setupModal").classList.add("flex"); }
+      function closeSetupModal() { $("setupModal").classList.add("hidden"); $("setupModal").classList.remove("flex"); }
+      $("btnOpenSetup").addEventListener("click", openSetupModal);
+      $("btnBannerSetup").addEventListener("click", openSetupModal);
+      $("btnCloseSetupModal").addEventListener("click", closeSetupModal);
+      $("setupModal").addEventListener("click", (e) => { if (e.target === $("setupModal")) closeSetupModal(); });
+      $("btnCopySql").addEventListener("click", () => copyText($("sqlSchemaBlock").textContent, "Supabase SQL schema"));
+      $("btnCopyUrls").addEventListener("click", () => copyText($("computedUrlGuide").innerText, "GitHub Pages URLs"));
+
+      // Account & Auth modal
+      let seedRevealed = false, feedFilter = "all", activeChatThread = "global";
+      function copyText(text, label) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(() => showToast(`${label} copied`)).catch(() => fallbackCopy(text, label));
+        } else fallbackCopy(text, label);
+      }
+      function fallbackCopy(text, label) {
+        const ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta); ta.select();
+        try { document.execCommand("copy"); showToast(`${label} copied`); } catch (e) {}
+        document.body.removeChild(ta);
+      }
+
+      function renderAccountModal() {
+        const acc = getActiveAccount();
+        $("modalDisplayName").textContent = acc.displayName;
+        $("modalHandle").textContent = `${acc.handle} • ${acc.username}`;
+        $("modalAddress").textContent = acc.address;
+        $("modalSeedBox").textContent = seedRevealed ? acc.seed : "•••• •••• •••• •••• •••• •••• •••• •••• •••• •••• •••• ••••";
+        $("btnToggleSeed").textContent = seedRevealed ? "Hide" : "Show";
+        $("chkSeedBackedUp").checked = Boolean(acc.backedUp);
+
+        const gateActive = Boolean(cfg.requireEmailOtpOnLogin && appState.pendingOtpEmail);
+        $("otpGateNotice").classList.toggle("hidden", !gateActive);
+        $("otpGateEmail").textContent = appState.pendingOtpEmail || "";
+
+        $("savedAccountsList").innerHTML = appState.accounts.map((a) =>
+          `<button type="button" data-switch-acc="${a.id}" class="px-2.5 py-1 rounded-lg text-[11px] font-mono border cursor-pointer ${a.id === acc.id ? "bg-emerald-500/20 border-emerald-400 text-emerald-200" : "bg-white/5 border-white/10 text-slate-300 hover:bg-white/10"}">${a.handle}</button>`
+        ).join("");
+        document.querySelectorAll("[data-switch-acc]").forEach((btn) => btn.addEventListener("click", () => {
+          if (!canUseSandboxFallback()) return showToast("Disable sandbox fallback only after Supabase Auth is configured");
+          appState.activeAccountId = btn.dataset.switchAcc;
+          seedRevealed = false; saveAppState(); renderAccountModal(); updateUI(); renderTradeFeed(); renderTimeline(); renderChat();
+        }));
+      }
+
+      function openAccountModal() { seedRevealed = false; renderAccountModal(); $("accountModal").classList.remove("hidden"); $("accountModal").classList.add("flex"); }
+      function closeAccountModal() { $("accountModal").classList.add("hidden"); $("accountModal").classList.remove("flex"); }
+      $("btnAccountChip").addEventListener("click", openAccountModal);
+      $("btnBannerAuth").addEventListener("click", openAccountModal);
+      $("btnCloseAccountModal").addEventListener("click", closeAccountModal);
+      $("accountModal").addEventListener("click", (e) => { if (e.target === $("accountModal")) closeAccountModal(); });
+
+      // Supabase OAuth (Google & Apple)
+      async function startOAuth(provider) {
+        if (!supabaseClient) return showToast("Configure supabaseUrl & supabaseAnonKey in window.NCTO_AUTH_CONFIG first");
+        const redirectTo = cfg.githubPagesRedirectUrl || window.location.href;
+        const { error } = await supabaseClient.auth.signInWithOAuth({ provider, options: { redirectTo } });
+        if (error) showToast(error.message || "OAuth failed");
+      }
+      $("btnOAuthGoogle").addEventListener("click", () => startOAuth("google"));
+      $("btnOAuthApple").addEventListener("click", () => startOAuth("apple"));
+
+      // Supabase Email + 6-digit OTP
+      $("btnSendOtp").addEventListener("click", async () => {
+        const email = $("otpEmailInput").value.trim().toLowerCase();
+        if (!email) return showToast("Enter an email address");
+        appState.pendingOtpEmail = email;
+        saveAppState();
+        renderAccountModal();
+
+        if (!supabaseClient) {
+          if (!cfg.allowSandboxFallback) return showToast("Set Supabase URL & Publishable key to send real email OTP");
+          return showToast(`Sandbox: enter any 6-digit code for ${email}`);
+        }
+        const { error } = await supabaseClient.auth.signInWithOtp({ email, options: { shouldCreateUser: true } });
+        if (error) return showToast(error.message || "Failed to send OTP");
+        showToast(`6-digit OTP sent to ${email}`);
+      });
+
+      $("btnVerifyOtp").addEventListener("click", async () => {
+        const email = ($("otpEmailInput").value.trim() || appState.pendingOtpEmail || "").toLowerCase();
+        const token = $("otpCodeInput").value.trim();
+        if (!email || token.length < 6) return showToast("Enter email and 6-digit OTP code");
+
+        if (!supabaseClient) {
+          if (!cfg.allowSandboxFallback) return showToast("Supabase Auth is required to verify OTP");
+          if (!appState.otpVerifiedEmails.includes(email)) appState.otpVerifiedEmails.push(email);
+          appState.pendingOtpEmail = "";
+          let acc = appState.accounts.find((a) => a.email === email);
+          if (!acc) {
+            const handle = "@" + email.split("@")[0].replace(/[^a-z0-9_]/gi, "").slice(0, 14);
+            acc = createAccountRecord({ username: handle.slice(1), displayName: email.split("@")[0], handle, email });
+            appState.accounts.push(acc);
+          }
+          appState.activeAccountId = acc.id;
+          saveAppState(); renderAccountModal(); updateUI(); renderTimeline(); renderChat();
+          return showToast(`Sandbox OTP verified for ${email}`, "buy");
+        }
+
+        let res = await supabaseClient.auth.verifyOtp({ email, token, type: "email" });
+        if (res.error) res = await supabaseClient.auth.verifyOtp({ email, token, type: "otp" });
+        if (res.error) return showToast(res.error.message || "Invalid OTP code");
+
+        if (!appState.otpVerifiedEmails.includes(email)) appState.otpVerifiedEmails.push(email);
+        appState.pendingOtpEmail = "";
+        const user = res.data?.user;
+        let acc = appState.accounts.find((a) => a.email === email);
+        if (!acc) {
+          const handle = "@" + email.split("@")[0].replace(/[^a-z0-9_]/gi, "").slice(0, 14);
+          acc = createAccountRecord({ username: handle.slice(1), displayName: email.split("@")[0], handle, email });
+          if (user?.id) acc.id = user.id;
+          appState.accounts.push(acc);
+        }
+        appState.activeAccountId = acc.id;
+        saveAppState(); syncWalletToSupabase(acc); renderAccountModal(); updateUI(); renderTimeline(); renderChat();
+        showToast(`Verified & signed in as ${email}`, "buy");
+      });
+
+      $("btnToggleSeed").addEventListener("click", () => { seedRevealed = !seedRevealed; renderAccountModal(); });
+      $("btnCopyAddress").addEventListener("click", () => copyText(getActiveAccount().address, "Wallet address"));
+      $("btnCopySeed").addEventListener("click", () => copyText(getActiveAccount().seed, "12-word seed phrase"));
+      $("chkSeedBackedUp").addEventListener("change", (e) => { getActiveAccount().backedUp = e.target.checked; saveAppState(); });
+
+      $("authTabCreate").addEventListener("click", () => {
+        $("createAccountForm").classList.remove("hidden"); $("recoverAccountForm").classList.add("hidden");
+        $("authTabCreate").className = "py-2 rounded-xl bg-emerald-500 text-slate-950 cursor-pointer";
+        $("authTabRecover").className = "py-2 rounded-xl text-slate-300 hover:text-white cursor-pointer";
+      });
+      $("authTabRecover").addEventListener("click", () => {
+        $("recoverAccountForm").classList.remove("hidden"); $("createAccountForm").classList.add("hidden");
+        $("authTabRecover").className = "py-2 rounded-xl bg-cyan-400 text-slate-950 cursor-pointer";
+        $("authTabCreate").className = "py-2 rounded-xl text-slate-300 hover:text-white cursor-pointer";
+      });
+
+      $("createAccountForm").addEventListener("submit", (e) => {
+        e.preventDefault();
+        if (!canUseSandboxFallback()) return showToast("Use Email OTP or OAuth when Supabase is active without sandbox fallback");
+        const acc = createAccountRecord({
+          username: $("accUsername").value.trim(),
+          displayName: $("accDisplayName").value.trim(),
+          handle: $("accHandle").value.trim(),
+        });
+        appState.accounts.push(acc); appState.activeAccountId = acc.id; seedRevealed = true;
+        saveAppState(); renderAccountModal(); updateUI(); renderTradeFeed(); renderTimeline(); renderChat();
+        $("createAccountForm").reset(); showToast(`Created ${acc.handle} with demo 0x wallet`, "buy");
+      });
+
+      $("recoverAccountForm").addEventListener("submit", (e) => {
+        e.preventDefault();
+        const phrase = $("recSeed").value.trim().toLowerCase().replace(/\s+/g, " ");
+        if (phrase.split(" ").length !== 12) return showToast("Enter a valid 12-word seed phrase");
+        const addr = addressFromSeed(phrase);
+        let acc = appState.accounts.find((a) => a.seed === phrase || a.address === addr);
+        if (!acc) {
+          const handle = $("recHandle").value.trim() || "@recovered_" + addr.slice(2, 6);
+          acc = createAccountRecord({ username: handle.replace(/^@/, ""), displayName: "Recovered Trader", handle, seed: phrase });
+          appState.accounts.push(acc);
+        }
+        appState.activeAccountId = acc.id; seedRevealed = true;
+        saveAppState(); renderAccountModal(); updateUI(); renderTradeFeed(); renderTimeline(); renderChat();
+        $("recoverAccountForm").reset(); showToast(`Restored ${acc.handle}`);
+      });
+
+      $("btnSignOutAccount").addEventListener("click", async () => {
+        if (supabaseClient) await supabaseClient.auth.signOut();
+        const guest = appState.accounts.find((a) => a.handle === "@guest") || appState.accounts[0];
+        appState.activeAccountId = guest.id; seedRevealed = false;
+        saveAppState(); renderAccountModal(); updateUI(); renderTradeFeed(); renderTimeline(); renderChat();
+        showToast("Signed out");
+      });
+
+      // Timeline
+      function renderTimeline() {
+        const acc = getActiveAccount();
+        const following = acc.following || [];
+        $("followingCountLabel").textContent = `${following.length} following`;
+        $("postAuthorHint").textContent = `Posting as ${acc.handle}`;
+        const list = appState.posts.filter((p) => feedFilter === "following" ? following.includes(p.authorId) || p.authorId === acc.id : true);
+        $("timelineList").innerHTML = list.map((p) => {
+          const author = getProfile(p.authorId);
+          const isSelf = p.authorId === acc.id;
+          const isFollowing = following.includes(p.authorId);
+          const liked = (p.likedBy || []).includes(acc.id);
+          return `<article class="rounded-2xl bg-black/45 border border-white/10 p-3 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <div class="leading-tight"><span class="text-xs font-semibold text-white">${author.displayName}</span><span class="text-[10px] font-mono text-cyan-300 ml-1">${author.handle}</span></div>
+              ${isSelf ? `<span class="text-[10px] font-mono text-slate-500">You</span>` : `<button type="button" data-follow-id="${p.authorId}" class="px-2 py-0.5 rounded-lg text-[10px] font-mono border cursor-pointer ${isFollowing ? "bg-cyan-500/20 border-cyan-400/40 text-cyan-200" : "bg-white/5 border-white/15 text-slate-300 hover:bg-white/10"}">${isFollowing ? "Following" : "Follow"}</button>`}
+            </div>
+            <p class="text-xs text-slate-200 leading-relaxed">${p.text}</p>
+            <div class="flex items-center justify-between pt-0.5">
+              <button type="button" data-like-id="${p.id}" class="inline-flex items-center gap-1 text-[11px] font-mono cursor-pointer ${liked ? "text-rose-400" : "text-slate-400 hover:text-rose-300"}"><span class="like-icon">${liked ? "♥" : "♡"}</span><span>${p.likes}</span></button>
+              <button type="button" data-dm-id="${p.authorId}" class="text-[10px] font-mono text-slate-400 hover:text-cyan-300 cursor-pointer">Message</button>
+            </div>
+          </article>`;
+        }).join("");
+
+        document.querySelectorAll("[data-follow-id]").forEach((btn) => btn.addEventListener("click", () => {
+          const targetId = btn.dataset.followId;
+          const cur = getActiveAccount();
+          cur.following = cur.following || [];
+          cur.following = cur.following.includes(targetId) ? cur.following.filter((id) => id !== targetId) : [...cur.following, targetId];
+          saveAppState(); renderTimeline();
+        }));
+        document.querySelectorAll("[data-like-id]").forEach((btn) => btn.addEventListener("click", () => {
+          const post = appState.posts.find((x) => x.id === btn.dataset.likeId);
+          if (!post) return;
+          const cur = getActiveAccount();
+          post.likedBy = post.likedBy || [];
+          if (post.likedBy.includes(cur.id)) { post.likedBy = post.likedBy.filter((id) => id !== cur.id); post.likes = Math.max(0, post.likes - 1); }
+          else { post.likedBy.push(cur.id); post.likes += 1; }
+          saveAppState(); renderTimeline();
+          const icon = document.querySelector(`[data-like-id="${post.id}"] .like-icon`);
+          if (icon) icon.classList.add("heart-pop");
+        }));
+        document.querySelectorAll("[data-dm-id]").forEach((btn) => btn.addEventListener("click", () => {
+          if (btn.dataset.dmId === getActiveAccount().id) return;
+          activeChatThread = btn.dataset.dmId; switchTab("chat"); renderChat();
+        }));
+      }
+
+      $("feedFilterAll").addEventListener("click", () => { feedFilter = "all"; $("feedFilterAll").className = "px-2.5 py-1 rounded-lg bg-white/15 text-white font-semibold cursor-pointer"; $("feedFilterFollowing").className = "px-2.5 py-1 rounded-lg text-slate-400 hover:text-white cursor-pointer"; renderTimeline(); });
+      $("feedFilterFollowing").addEventListener("click", () => { feedFilter = "following"; $("feedFilterFollowing").className = "px-2.5 py-1 rounded-lg bg-white/15 text-white font-semibold cursor-pointer"; $("feedFilterAll").className = "px-2.5 py-1 rounded-lg text-slate-400 hover:text-white cursor-pointer"; renderTimeline(); });
+
+      $("postForm").addEventListener("submit", (e) => {
+        e.preventDefault();
+        const text = $("postInput").value.trim();
+        if (!text) return;
+        const post = { id: "p_" + randomHex(4), authorId: getActiveAccount().id, text, likes: 0, likedBy: [], ts: Date.now() };
+        appState.posts.unshift(post); $("postInput").value = "";
+        saveAppState(); syncPostToSupabase(post); renderTimeline(); showToast("Published to timeline");
+      });
+
+      // Chat
+      function renderChat() {
+        const acc = getActiveAccount();
+        const threads = [{ id: "global", label: "#NCTO Room" }, ...SEED_PROFILES.map((p) => ({ id: p.id, label: p.handle })), ...appState.accounts.filter((a) => a.id !== acc.id).map((a) => ({ id: a.id, label: a.handle }))];
+        $("chatThreadsBar").innerHTML = threads.map((th) => `<button type="button" data-thread="${th.id}" class="shrink-0 px-2.5 py-1 rounded-lg text-[10px] font-mono border cursor-pointer ${activeChatThread === th.id ? "bg-cyan-400/20 border-cyan-400 text-cyan-200" : "bg-white/5 border-white/10 text-slate-400 hover:text-white"}">${th.label}</button>`).join("");
+        document.querySelectorAll("[data-thread]").forEach((btn) => btn.addEventListener("click", () => { activeChatThread = btn.dataset.thread; renderChat(); }));
+        const msgs = appState.chats[activeChatThread] || [];
+        $("chatMessages").innerHTML = msgs.length
+          ? msgs.map((m) => {
+              const sender = getProfile(m.senderId);
+              const mine = m.senderId === acc.id;
+              return `<div class="flex flex-col ${mine ? "items-end" : "items-start"}"><span class="text-[9px] font-mono text-slate-400 mb-0.5">${sender.handle}</span><div class="max-w-[85%] rounded-xl px-3 py-1.5 ${mine ? "bg-emerald-500/20 border border-emerald-400/30 text-emerald-100" : "bg-white/[0.06] border border-white/10 text-slate-200"}">${m.text}</div></div>`;
+            }).join("")
+          : `<div class="text-slate-500 text-center py-8 font-mono text-[11px]">Start a direct message thread.</div>`;
+        $("chatMessages").scrollTop = $("chatMessages").scrollHeight;
+        $("chatInput").placeholder = activeChatThread === "global" ? "Message NCTO room…" : `DM ${getProfile(activeChatThread).handle}…`;
+      }
+
+      $("chatForm").addEventListener("submit", (e) => {
+        e.preventDefault();
+        const text = $("chatInput").value.trim();
+        if (!text) return;
+        appState.chats[activeChatThread] = appState.chats[activeChatThread] || [];
+        appState.chats[activeChatThread].push({ id: "m_" + randomHex(4), senderId: getActiveAccount().id, text, ts: Date.now() });
+        $("chatInput").value = "";
+        saveAppState(); syncChatToSupabase(activeChatThread, text); renderChat();
+      });
+
+      // Toggle feed
       let feedOpen = true;
       $("toggleFeedBtn").addEventListener("click", () => {
         feedOpen = !feedOpen;
@@ -1066,38 +1560,42 @@
         $("feedChevron").textContent = feedOpen ? "HIDE ▼" : "SHOW ▲";
       });
 
-      /* ======================================================================
-         6. SIMULATED LIVE MARKET ENGINE (ticks every 1.2 - 2.0s)
-         ====================================================================== */
+      // Background market tick
       function marketTick() {
-        const momentum = Math.random() > 0.88 ? (Math.random() - 0.48) * 0.028 : 0;
-        const drift = (Math.random() - 0.495) * 0.012 + momentum;
-        const prev = currentPrice;
+        const drift = (Math.random() - 0.495) * 0.008;
         currentPrice = Math.max(0.08, currentPrice * (1 + drift));
-
-        const isBuy = currentPrice >= prev;
-        const simAmount = 120 + Math.random() * 2400;
-        volume24h += simAmount * currentPrice;
-
+        volume24h += Math.random() * 14_000;
         priceHistory.push(currentPrice);
         if (priceHistory.length > 48) priceHistory.shift();
-
-        addTrade(isBuy ? "BUY" : "SELL", simAmount, currentPrice, false);
-        triggerMarketPulse(isBuy, 0.35);
+        if (Math.random() < 0.35) {
+          addTrade(Math.random() > 0.48 ? "BUY" : "SELL", 120 + Math.random() * 1800, currentPrice, false);
+        }
         updateUI();
-
-        const nextDelay = 1200 + Math.random() * 800;
-        setTimeout(marketTick, nextDelay);
+        setTimeout(marketTick, 2400 + Math.random() * 1600);
       }
 
-      // Initialize
-      window.onload = function () {
+      window.onload = async function () {
+        renderSetupStatus();
         renderTradeFeed();
+        renderTimeline();
+        renderChat();
         updateUI();
         animate();
+
+        if (supabaseClient) {
+          const { data: { session } } = await supabaseClient.auth.getSession();
+          const email = session?.user?.email?.toLowerCase();
+          if (email && cfg.requireEmailOtpOnLogin && !appState.otpVerifiedEmails.includes(email)) {
+            appState.pendingOtpEmail = email;
+            saveAppState();
+            openAccountModal();
+          }
+        }
+
         setTimeout(marketTick, 1400);
         setInterval(() => {
-          if (state.ncto > 0 && state.holdStart) updateUI();
+          const acc = getActiveAccount();
+          if (acc.ncto > 0 && acc.holdStart) updateUI();
         }, 1000);
       };
     })();
