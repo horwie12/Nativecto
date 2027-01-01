@@ -52,6 +52,7 @@
   <!-- Three.js r128 & Supabase JS v2 via CDN -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="social.js?v=1"></script>
 
   <style>
     :root {
@@ -1425,7 +1426,7 @@ create policy "messages_send_own" on public.messages for insert to authenticated
           appState.accounts.push(acc);
         }
         appState.activeAccountId = acc.id;
-        saveAppState(); syncWalletToSupabase(acc); renderAccountModal(); updateUI(); renderTimeline(); renderChat();
+        saveAppState(); renderAccountModal(); updateUI(); renderTimeline(); renderChat();
         showToast(`Verified & signed in as ${email}`, "buy");
       });
 
@@ -1484,6 +1485,7 @@ create policy "messages_send_own" on public.messages for insert to authenticated
 
       // Timeline
       function renderTimeline() {
+        if (window.NCTOSocialActive) return;
         const acc = getActiveAccount();
         const following = acc.following || [];
         $("followingCountLabel").textContent = `${following.length} following`;
@@ -1600,6 +1602,28 @@ create policy "messages_send_own" on public.messages for insert to authenticated
         renderChat();
         updateUI();
         animate();
+
+        if (supabaseClient && window.NCTOSocial) {
+          window.NCTOSocial.init({
+            client: supabaseClient,
+            showToast,
+            getAccount: getActiveAccount,
+            useUser: (user) => {
+              const cur = getActiveAccount();
+              if (cur.id !== user.id && cur.email !== (user.email || "").toLowerCase()) adoptSession(user);
+            },
+            setIdentity: (displayName, handle) => {
+              Object.assign(getActiveAccount(), { displayName, handle });
+              saveAppState(); updateUI(); renderChat();
+            },
+            applyWallet: (row) => {
+              const acc = getActiveAccount();
+              if (!row) return syncWalletToSupabase(acc);
+              Object.assign(acc, { usdt: Number(row.usdt), ncto: Number(row.ncto), avgEntry: Number(row.avg_entry), holdStart: row.hold_start ? Number(row.hold_start) : null });
+              saveAppState(); updateUI();
+            },
+          });
+        }
 
         if (supabaseClient) {
           const { data: { session } } = await supabaseClient.auth.getSession();
