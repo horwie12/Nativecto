@@ -1,0 +1,282 @@
+/* NativeCTO extras: bottom bar, practice-coin wallet, end-to-end encrypted chat. */
+(function () {
+  "use strict";
+  const COINS = { btc: ["Bitcoin", "bitcoin", "#f7931a"], eth: ["Ethereum", "ethereum", "#8c8cf7"], sol: ["Solana", "solana", "#14f195"], bnb: ["BNB", "binancecoin", "#f3ba2f"], doge: ["Dogecoin", "dogecoin", "#c2a633"] };
+  let s, prices = {}, peer = null, timer = null, myKey = null, myKeyOwner = null;
+  const q = (x) => document.querySelector(x);
+  const num = (n, d = 6) => Number(n || 0).toLocaleString("en-US", { maximumFractionDigits: d });
+
+  const CSS = `
+  #sxNav{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(10px + env(safe-area-inset-bottom));z-index:41;width:min(560px,94vw);display:flex;justify-content:space-between;padding:8px 10px;border-radius:28px;background:rgba(255,255,255,.09);backdrop-filter:blur(22px) saturate(180%);-webkit-backdrop-filter:blur(22px) saturate(180%);border:1px solid rgba(255,255,255,.2);box-shadow:0 10px 40px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.18)}
+  #sxNav button{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:10px;color:#cbd5e1;border-radius:18px;padding:5px 0}
+  #sxNav button.sel{color:#22d3ee;background:rgba(34,211,238,.14)}
+  #sxNav svg{width:23px;height:23px}
+  #sxHome .wrap{padding-bottom:110px}
+  .sx select{width:100%;font:inherit;color:#fff;background:#0b1018;border:1px solid rgba(255,255,255,.15);border-radius:12px;padding:9px 12px}
+  .sx .msg{max-width:80%;padding:8px 12px;border-radius:18px;margin-top:6px;overflow-wrap:anywhere;white-space:pre-wrap;background:rgba(255,255,255,.08)}
+  .sx .msg.me{margin-left:auto;background:#0e7490}
+  .sx .coin{width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:11px;color:#020617}`;
+
+  const icon = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+  const NAV = [
+    ["home", "Home", '<path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h13V10"/>'],
+    ["explore", "Explore", '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>'],
+    ["post", "Post", '<rect x="3.5" y="3.5" width="17" height="17" rx="5"/><path d="M12 8v8M8 12h8"/>'],
+    ["wallet", "Crypto", '<rect x="3" y="6" width="18" height="13" rx="3"/><path d="M16 12.5h2M6 6l10-2.5V6"/>'],
+    ["chat", "Chat", '<path d="M21 11.5a8.5 8 0 0 1-12.5 7L3 20l1.6-4.6A8 8 0 1 1 21 11.5Z"/>'],
+  ];
+
+  function select(tab) { document.querySelectorAll("#sxNav button").forEach((b) => b.classList.toggle("sel", b.dataset.nav === tab)); }
+  function stopChat() { clearInterval(timer); timer = null; peer = null; }
+
+  async function nav(tab) {
+    if (!s.me()) return;
+    stopChat(); s.closeModal();
+    if (tab === "home" || tab === "explore") { select(tab); return s.goHome(tab === "home" ? "mine" : "all"); }
+    if (tab === "post") { select("home"); return s.compose(); }
+    if (!s.requireProfile()) return;
+    select(tab);
+    s.show("home");
+    return tab === "wallet" ? openWallet() : openChats();
+  }
+
+  /* ---------- Wallet ---------- */
+  async function loadPrices() {
+    try {
+      const ids = Object.values(COINS).map((c) => c[1]).join(",");
+      const r = await fetch(`https://api.coingecko.com/api/v3/simple/price?ids=${ids}&vs_currencies=usd`);
+      if (!r.ok) return;
+      const j = await r.json();
+      for (const [k, [, id]] of Object.entries(COINS)) if (j[id]?.usd > 0) prices[k] = j[id].usd;
+    } catch (e) { console.warn("Price feed unavailable", e); }
+  }
+
+  const page = (html) => { s.page(html); };
+
+  async function openWallet() {
+    page(`<div class="card muted">Loading your wallet…</div>`);
+    const sb = s.sb();
+    const [w, h, t] = await Promise.all([
+      sb.rpc("ensure_wallet"),
+      sb.from("holdings").select("coin,amount").eq("user_id", s.me().id),
+      sb.from("transfers").select("*").order("created_at", { ascending: false }).limit(20),
+      loadPrices(),
+    ]);
+    if (s.fail(w.error) || s.fail(h.error) || s.fail(t.error)) return page(`<div class="card">Wallet is not ready. Run update3_setup.sql in Supabase.</div>`);
+    s.applyWallet(w.data);
+    const held = Object.fromEntries((h.data || []).map((x) => [x.coin, Number(x.amount)]));
+    const people = await s.profilesById((t.data || []).flatMap((x) => [x.sender_id, x.recipient_id]));
+    const total = Number(w.data.usdt) + Number(w.data.ncto) * s.nctoPrice() + Object.keys(COINS).reduce((a, k) => a + (held[k] || 0) * (prices[k] || 0), 0);
+    const row = (code, name, color, amount, price) => `<div class="row between" style="margin-top:10px"><div class="row"><span class="coin" style="background:${color}">${code}</span><span><b>${name}</b><br><span class="muted">${price ? "$" + num(price, 4) : "price unavailable"}</span></span></div><div style="text-align:right"><b>${num(amount)}</b><br><span class="muted">${price ? "$" + num(amount * price, 2) : ""}</span></div></div>`;
+    const options = (list) => list.map(([k, n]) => `<option value="${k}">${n}</option>`).join("");
+    const others = Object.entries(COINS).map(([k, c]) => [k, c[0]]);
+    page(`<div class="card" style="text-align:center"><div class="muted">Practice balance (not real money)</div><div style="font-size:32px;font-weight:700">$${num(total, 2)}</div></div>
+      <div class="card">${row("USDT", "Tether", "#26a17b", w.data.usdt, 1)}${row("NCTO", "NativeCTO", "#34d399", w.data.ncto, s.nctoPrice())}
+        ${Object.entries(COINS).map(([k, c]) => row(k.toUpperCase(), c[0], c[2], held[k] || 0, prices[k])).join("")}
+        <button class="ghost" data-x="terminal" style="width:100%;margin-top:14px">Open NCTO trading terminal</button></div>
+      <form class="card" data-xform="trade"><b>Buy or sell coins</b>
+        <select name="coin" style="margin-top:8px">${options(others)}</select>
+        <input name="usd" inputmode="decimal" placeholder="Amount in USDT" required style="margin-top:8px">
+        <div class="row" style="margin-top:8px"><button class="btn" name="side" value="buy" style="flex:1">Buy</button><button class="ghost" name="side" value="sell" style="flex:1">Sell</button></div></form>
+      <form class="card" data-xform="send"><b>Send coins</b>
+        <input name="email" type="email" placeholder="Their sign-up email" required style="margin-top:8px">
+        <select name="coin" style="margin-top:8px">${options([["usdt", "USDT"], ["ncto", "NCTO"], ...others])}</select>
+        <input name="amount" inputmode="decimal" placeholder="How many coins" required style="margin-top:8px">
+        <button class="btn" style="width:100%;margin-top:8px">Send</button></form>
+      <div class="card"><b>History</b>${(t.data || []).map((x) => {
+        const out = x.sender_id === s.me().id, other = people.get(out ? x.recipient_id : x.sender_id);
+        return `<div class="row between" style="margin-top:8px"><span>${out ? "Sent to" : "From"} @${s.esc(other?.handle || "member")}</span><b style="color:${out ? "#fb7185" : "#34d399"}">${out ? "−" : "+"}${num(x.amount, 8)} ${s.esc(x.coin.toUpperCase())}</b></div>`;
+      }).join("") || `<div class="muted">Nothing yet.</div>`}</div>`);
+  }
+
+  let busy = false;
+  async function walletSubmit(form, side) {
+    if (busy) return;
+    const coin = form.coin.value, sb = s.sb();
+    let res;
+    if (form.dataset.xform === "trade") {
+      const usd = Number(form.usd.value);
+      if (!(usd > 0)) return s.toast("Enter an amount");
+      await loadPrices();
+      if (!prices[coin]) return s.toast("Price unavailable. Try again shortly.");
+      busy = true;
+      res = await sb.rpc("trade", { p_coin: coin, p_side: side, p_qty: Number((usd / prices[coin]).toFixed(8)), p_price: prices[coin] });
+    } else {
+      const amount = Number(form.amount.value), email = form.email.value.trim();
+      if (!(amount > 0)) return s.toast("Enter an amount");
+      if (!confirm(`Send ${amount} ${coin.toUpperCase()} to ${email}?`)) return;
+      busy = true;
+      res = await sb.rpc("send_coin", { p_email: email, p_coin: coin, p_amount: amount });
+    }
+    busy = false;
+    if (s.fail(res.error)) return;
+    s.toast(form.dataset.xform === "send" ? "Sent" : "Done", "buy");
+    openWallet();
+  }
+
+  /* ---------- Encrypted chat: ECDH P-256 + AES-GCM, in the browser ---------- */
+  const enc = new TextEncoder(), dec = new TextDecoder();
+  const b64 = (buf) => { let out = ""; new Uint8Array(buf).forEach((b) => (out += String.fromCharCode(b))); return btoa(out); };
+  const un64 = (str) => Uint8Array.from(atob(str), (c) => c.charCodeAt(0));
+
+  function idb(mode, fn) {
+    return new Promise((ok) => {
+      const open = indexedDB.open("ncto_chat", 1);
+      open.onupgradeneeded = () => open.result.createObjectStore("keys");
+      open.onerror = () => ok(null);
+      open.onsuccess = () => {
+        const req = fn(open.result.transaction("keys", mode).objectStore("keys"));
+        req.onsuccess = () => ok(req.result); req.onerror = () => ok(null);
+      };
+    });
+  }
+  const importPrivate = (jwk) => crypto.subtle.importKey("jwk", jwk, { name: "ECDH", namedCurve: "P-256" }, false, ["deriveKey"]);
+  async function lockKey(pass, salt) {
+    const base = await crypto.subtle.importKey("raw", enc.encode(pass), "PBKDF2", false, ["deriveKey"]);
+    return crypto.subtle.deriveKey({ name: "PBKDF2", salt, iterations: 310000, hash: "SHA-256" }, base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  }
+  // Keeps the unlocked key on this device, tied to the public key it belongs to.
+  async function remember(key, pub) { myKey = key; myKeyOwner = s.me().id; await idb("readwrite", (st) => st.put({ key, x: pub.x }, myKeyOwner)); }
+
+  async function unlocked() {
+    const sb = s.sb(), id = s.me().id;
+    const { data, error } = await sb.from("chat_keys").select("public_key").eq("user_id", id).maybeSingle();
+    if (s.fail(error)) return false;
+    if (data) {
+      const saved = await idb("readonly", (st) => st.get(id));
+      if (saved && saved.x === data.public_key.x) { myKey = saved.key; myKeyOwner = id; return true; }
+    }
+    page(`<form class="card" data-xform="${data ? "unlock" : "newkey"}"><b>🔒 ${data ? "Unlock your chats" : "Set a chat password"}</b>
+      <div class="muted" style="margin:6px 0">${data ? "Enter the chat password you created." : "At least 8 characters. It protects your messages and cannot be recovered, so save it somewhere safe."}</div>
+      <input name="pass" type="password" minlength="8" required placeholder="Chat password">
+      <button class="btn" style="width:100%;margin-top:8px">${data ? "Unlock" : "Turn on encrypted chat"}</button>
+      ${data ? `<button type="button" class="muted" data-x="reset" style="margin-top:10px">Forgot it? Start over (old messages become unreadable)</button>` : ""}</form>`);
+    return false;
+  }
+
+  async function createKeys(pass) {
+    const sb = s.sb(), id = s.me().id;
+    const pair = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveKey"]);
+    const priv = await crypto.subtle.exportKey("jwk", pair.privateKey), pub = await crypto.subtle.exportKey("jwk", pair.publicKey);
+    const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+    const wrapped = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await lockKey(pass, salt), enc.encode(JSON.stringify(priv)));
+    let r = await sb.from("chat_private").upsert({ user_id: id, salt: b64(salt), iv: b64(iv), wrapped: b64(wrapped) });
+    if (s.fail(r.error)) return;
+    r = await sb.from("chat_keys").upsert({ user_id: id, public_key: pub });
+    if (s.fail(r.error)) return;
+    await remember(await importPrivate(priv), pub);
+    openChats();
+  }
+
+  async function unlock(pass) {
+    const sb = s.sb(), id = s.me().id;
+    const [a, b] = await Promise.all([sb.from("chat_private").select("*").eq("user_id", id).maybeSingle(), sb.from("chat_keys").select("public_key").eq("user_id", id).maybeSingle()]);
+    if (s.fail(a.error) || s.fail(b.error) || !a.data) return;
+    let jwk;
+    try {
+      const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: un64(a.data.iv) }, await lockKey(pass, un64(a.data.salt)), un64(a.data.wrapped));
+      jwk = JSON.parse(dec.decode(plain));
+    } catch (e) { return s.toast("Wrong chat password"); }
+    await remember(await importPrivate(jwk), b.data.public_key);
+    openChats();
+  }
+
+  async function openChats() {
+    stopChat();
+    if (!(await unlocked())) return;
+    const sb = s.sb(), id = s.me().id;
+    const { data, error } = await sb.from("dm").select("sender_id,recipient_id,created_at").order("created_at", { ascending: false }).limit(200);
+    if (s.fail(error)) return;
+    const recent = data.map((m) => (m.sender_id === id ? m.recipient_id : m.sender_id));
+    const ids = [...new Set([...recent, ...s.following()])];
+    const people = await s.profilesById(ids);
+    page(`<div class="card"><b>Messages</b><div class="muted">🔒 End-to-end encrypted</div></div>
+      ${ids.map((x) => { const p = people.get(x); return p ? `<button class="row card" style="width:100%" data-x="thread" data-id="${s.esc(x)}">${s.avatar(p)}<span style="text-align:left"><b>${s.esc(p.display_name)}</b><br><span class="muted">@${s.esc(p.handle)}</span></span></button>` : ""; }).join("") || `<div class="card muted">Follow someone, or open their profile and tap Message.</div>`}`);
+  }
+
+  async function openThread(id) {
+    stopChat(); select("chat"); s.closeModal(); s.show("home");
+    if (!(await unlocked())) return;
+    const sb = s.sb();
+    const [k, people] = await Promise.all([sb.from("chat_keys").select("public_key").eq("user_id", id).maybeSingle(), s.profilesById([id])]);
+    const p = people.get(id) || { display_name: "Member", handle: "member" };
+    if (s.fail(k.error)) return;
+    if (!k.data) return page(`<div class="card">${s.esc(p.display_name)} has not turned on chat yet. Ask them to open the Chat tab once.</div>`);
+    const theirs = await crypto.subtle.importKey("jwk", k.data.public_key, { name: "ECDH", namedCurve: "P-256" }, false, []);
+    const key = await crypto.subtle.deriveKey({ name: "ECDH", public: theirs }, myKey, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+    peer = { id, key, seen: "" };
+    page(`<div class="card row"><button class="ghost" data-x="chats">←</button>${s.avatar(p)}<span><b>${s.esc(p.display_name)}</b><br><span class="muted">🔒 End-to-end encrypted</span></span></div>
+      <div id="sxMsgs" style="min-height:40vh"></div>
+      <form class="row card" data-xform="message"><input name="text" maxlength="1000" placeholder="Message…" autocomplete="off" required><button class="btn">Send</button></form>`);
+    await loadMessages();
+    timer = setInterval(loadMessages, 4000);
+  }
+
+  async function loadMessages() {
+    const t = peer, box = q("#sxMsgs");
+    if (!t || !box || !s.me()) return stopChat();
+    const me = s.me().id;
+    const { data, error } = await s.sb().from("dm").select("*").in("sender_id", [me, t.id]).in("recipient_id", [me, t.id]).order("created_at", { ascending: false }).limit(100);
+    if (error || peer !== t) return;
+    const stamp = data.length ? data[0].id : "none";
+    if (stamp === t.seen) return;
+    t.seen = stamp;
+    const out = await Promise.all(data.reverse().map(async (m) => {
+      let text = "🔒 Can't decrypt this message";
+      try {
+        text = dec.decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: un64(m.iv), additionalData: enc.encode(m.sender_id + m.recipient_id) }, t.key, un64(m.ciphertext)));
+      } catch (e) {}
+      return `<div class="msg ${m.sender_id === me ? "me" : ""}">${s.esc(text)}</div>`;
+    }));
+    if (peer !== t) return;
+    box.innerHTML = out.join("") || `<div class="muted" style="text-align:center;margin-top:20px">Say hello.</div>`;
+    q("#sxHome").scrollTop = q("#sxHome").scrollHeight;
+  }
+
+  async function sendMessage(form) {
+    const t = peer, text = form.text.value.trim();
+    if (!t || !text) return;
+    const me = s.me().id, iv = crypto.getRandomValues(new Uint8Array(12));
+    const cipher = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: enc.encode(me + t.id) }, t.key, enc.encode(text));
+    const { error } = await s.sb().from("dm").insert({ sender_id: me, recipient_id: t.id, iv: b64(iv), ciphertext: b64(cipher) });
+    if (s.fail(error)) return;
+    form.reset();
+    loadMessages();
+  }
+
+  function init(api) {
+    s = api;
+    document.head.insertAdjacentHTML("beforeend", `<style>${CSS}</style>`);
+    document.body.insertAdjacentHTML("beforeend", `<nav id="sxNav" class="sx" style="display:none">${NAV.map(([k, label, d]) => `<button data-nav="${k}">${icon(d)}${label}</button>`).join("")}</nav>`);
+    q("#sxNav").addEventListener("click", (e) => { const b = e.target.closest("[data-nav]"); if (b) nav(b.dataset.nav); });
+    document.addEventListener("click", (e) => {
+      const el = e.target.closest("[data-x]");
+      if (!el) return;
+      const a = el.dataset.x;
+      if (a === "terminal") { stopChat(); s.show("wallet"); }
+      else if (a === "chats") openChats();
+      else if (a === "thread") openThread(el.dataset.id);
+      else if (a === "reset" && confirm("Old messages will become unreadable. Continue?")) {
+        page(`<form class="card" data-xform="newkey"><b>New chat password</b><input name="pass" type="password" minlength="8" required style="margin-top:8px"><button class="btn" style="width:100%;margin-top:8px">Save</button></form>`);
+      }
+    });
+    document.addEventListener("submit", (e) => {
+      const f = e.target, kind = f.dataset.xform;
+      if (!kind) return;
+      e.preventDefault();
+      if (kind === "trade" || kind === "send") walletSubmit(f, e.submitter?.value || "buy");
+      else if (kind === "newkey") createKeys(f.pass.value);
+      else if (kind === "unlock") unlock(f.pass.value);
+      else if (kind === "message") sendMessage(f);
+    });
+  }
+
+  function userChanged(user) {
+    stopChat();
+    if (!user || user.id !== myKeyOwner) myKey = null;
+    q("#sxNav").style.display = user ? "flex" : "none";
+    select("home");
+  }
+
+  window.NCTOExtras = { init, userChanged, openThread, openWallet: () => nav("wallet"), leave: stopChat };
+})();
