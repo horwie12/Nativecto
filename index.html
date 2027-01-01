@@ -2,7 +2,9 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <style>html,body{touch-action:pan-x pan-y;-webkit-text-size-adjust:100%;text-size-adjust:100%}input,textarea,select{font-size:16px!important}</style>
+  <script>["gesturestart","gesturechange","gestureend"].forEach(function(e){document.addEventListener(e,function(v){v.preventDefault()},{passive:false})});</script>
   <title>NativeCTO (NCTO) — 3D Real-Time Trading Terminal</title>
 
   <!-- =====================================================================
@@ -52,7 +54,8 @@
   <!-- Three.js r128 & Supabase JS v2 via CDN -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="social.js?v=2"></script>
+  <script src="extras.js?v=3"></script>
+  <script src="social.js?v=3"></script>
 
   <style>
     :root {
@@ -1077,6 +1080,7 @@ create policy "messages_send_own" on public.messages for insert to authenticated
         if (!supabaseClient) return;
         const { data: { user } } = await supabaseClient.auth.getUser();
         if (!user) return;
+        if (window.NCTOSocialActive) return; // balances change only through the server
         await supabaseClient.from("wallets").upsert({
           user_id: user.id,
           usdt: acc.usdt,
@@ -1260,6 +1264,20 @@ create policy "messages_send_own" on public.messages for insert to authenticated
         renderTradeFeed();
       }
 
+      // Signed in: the server applies the trade and sends the new balances back.
+      async function serverTrade(side, qty, price) {
+        const { error } = await supabaseClient.rpc("trade", { p_coin: "ncto", p_side: side, p_qty: Number(qty.toFixed(8)), p_price: price });
+        if (error) return showToast(error.message);
+        const { data } = await supabaseClient.rpc("ensure_wallet");
+        const acc = getActiveAccount();
+        Object.assign(acc, { usdt: Number(data.usdt), ncto: Number(data.ncto), avgEntry: Number(data.avg_entry), holdStart: data.hold_start ? Number(data.hold_start) : null });
+        $("buyAmount").value = ""; $("sellAmount").value = "";
+        addTrade(side.toUpperCase(), qty, price, true);
+        triggerMarketPulse(side === "buy", 1.35);
+        saveAppState(); updateUI();
+        showToast(`${side === "buy" ? "Bought" : "Sold"} ${fmtNcto(qty)} NCTO @ ${fmtPrice(price)}`, side);
+      }
+
       $("btnExecuteBuy").addEventListener("click", () => {
         const acc = getActiveAccount();
         const usdtAmt = parseFloat($("buyAmount").value);
@@ -1268,6 +1286,7 @@ create policy "messages_send_own" on public.messages for insert to authenticated
         const impact = Math.min(0.045, usdtAmt / 220_000);
         const execPrice = currentPrice * (1 + impact);
         const bought = usdtAmt / execPrice;
+        if (window.NCTOSocialActive) return serverTrade("buy", bought, execPrice);
         acc.avgEntry = (acc.ncto * acc.avgEntry + usdtAmt) / (acc.ncto + bought);
         acc.ncto += bought;
         acc.usdt = Math.max(0, acc.usdt - usdtAmt);
@@ -1294,6 +1313,7 @@ create policy "messages_send_own" on public.messages for insert to authenticated
         const impact = Math.min(0.045, gross / 220_000);
         const execPrice = currentPrice * (1 - impact);
         const received = nctoAmt * execPrice;
+        if (window.NCTOSocialActive) return serverTrade("sell", Math.min(nctoAmt, acc.ncto), execPrice);
         acc.ncto = Math.max(0, acc.ncto - nctoAmt);
         acc.usdt += received;
         if (acc.ncto < 0.0001) { acc.ncto = 0; acc.avgEntry = 0; acc.holdStart = null; }
@@ -1633,6 +1653,7 @@ create policy "messages_send_own" on public.messages for insert to authenticated
             client: supabaseClient,
             showToast,
             ready: window.NCTO_HIDE_INTRO,
+            nctoPrice: () => currentPrice,
             getAccount: getActiveAccount,
             useUser: (user) => {
               const cur = getActiveAccount();
@@ -1644,7 +1665,7 @@ create policy "messages_send_own" on public.messages for insert to authenticated
             },
             applyWallet: (row) => {
               const acc = getActiveAccount();
-              if (!row) return syncWalletToSupabase(acc);
+              if (!row) return;
               Object.assign(acc, { usdt: Number(row.usdt), ncto: Number(row.ncto), avgEntry: Number(row.avg_entry), holdStart: row.hold_start ? Number(row.hold_start) : null });
               saveAppState(); updateUI();
             },

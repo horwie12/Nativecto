@@ -42,7 +42,14 @@
   #sxHome .wallet{background:linear-gradient(90deg,#34d399,#22d3ee);color:#020617;font-weight:700;border-radius:999px;padding:8px 16px}
   #sxHome .login{margin-top:12vh;text-align:center}
   #sxHome .login .card>*{width:100%;margin-top:10px;box-sizing:border-box}
-  #sxBack{position:fixed;left:12px;bottom:14px;z-index:40;display:none;background:#22d3ee;color:#020617;font-weight:700;border-radius:999px;padding:12px 18px;box-shadow:0 8px 24px rgba(0,0,0,.5)}`;
+  .sx input,.sx textarea,.sx select{font-size:16px!important}
+  .sx button,.sx input,.sx a{touch-action:manipulation}
+  .sx .media{width:100%;max-height:70vh;border-radius:16px;background:#000;object-fit:contain;display:block;margin:8px 0}
+  .sx .acts{justify-content:space-between;gap:0!important;padding:2px 4px}
+  .sx .acts button{display:flex;align-items:center;gap:6px;min-width:44px;min-height:34px;transition:transform .15s,color .15s}
+  .sx .acts button:active{transform:scale(1.25)}
+  .sx .acts svg{width:19px;height:19px}.sx .acts .on svg{fill:currentColor}
+  #sxBack{position:fixed;left:12px;bottom:92px;z-index:40;display:none;background:#22d3ee;color:#020617;font-weight:700;border-radius:999px;padding:12px 18px;box-shadow:0 8px 24px rgba(0,0,0,.5)}`;
 
   const avatar = (p, cls = "") => /^https:\/\//.test(p?.avatar_url || "")
     ? `<img class="av ${cls}" src="${esc(p.avatar_url)}" alt="">`
@@ -64,9 +71,62 @@
     return true;
   }
 
-  async function postsHtml(authorIds) {
+  const ICONS = {
+    comment: '<path d="M21 11.5a8.5 8 0 0 1-12.5 7L3 20l1.6-4.6A8 8 0 1 1 21 11.5Z"/>',
+    repost: '<path d="m17 3 3.5 3.5L17 10"/><path d="M3.5 11V9.5a3 3 0 0 1 3-3h14"/><path d="M7 21l-3.5-3.5L7 14"/><path d="M20.5 13v1.5a3 3 0 0 1-3 3h-14"/>',
+    like: '<path d="M12 20s-8.5-5-8.5-11A4.7 4.7 0 0 1 12 6.2 4.7 4.7 0 0 1 20.5 9c0 6-8.5 11-8.5 11Z"/>',
+    share: '<path d="M12 15V3.5M7.5 8 12 3.5 16.5 8"/><path d="M5 13v5.5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V13"/>',
+  };
+  const svg = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+  const mediaHtml = (p) => !/^https:\/\//.test(p.media_url || "") ? "" : p.media_type === "video"
+    ? `<video class="media" controls playsinline preload="metadata" src="${esc(p.media_url)}#t=0.1"></video>`
+    : `<img class="media" loading="lazy" alt="" src="${esc(p.media_url)}">`;
+
+  function videoSeconds(file) {
+    return new Promise((ok) => {
+      const v = document.createElement("video"), url = URL.createObjectURL(file);
+      const done = (n) => { URL.revokeObjectURL(url); ok(n); };
+      v.preload = "metadata"; v.onloadedmetadata = () => done(v.duration); v.onerror = () => done(NaN); v.src = url;
+    });
+  }
+  async function smallerPhoto(file) {
+    const img = await createImageBitmap(file), k = Math.min(1, 1600 / Math.max(img.width, img.height)), c = document.createElement("canvas");
+    c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    return new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.85));
+  }
+  // Returns the columns to add to the post, or null if the file was refused.
+  async function uploadMedia(file) {
+    let blob = file, type = "image", ext = "jpg", contentType = "image/jpeg";
+    if (file.type.startsWith("video/")) {
+      const seconds = await videoSeconds(file);
+      if (!(seconds <= 30.5)) { toast(seconds > 30.5 ? "Videos can be 30 seconds at most" : "That video could not be read"); return null; }
+      if (file.size > 50 * 1024 * 1024) { toast("That video is over 50 MB"); return null; }
+      type = "video"; contentType = file.type;
+      ext = file.type === "video/quicktime" ? "mov" : file.type === "video/webm" ? "webm" : "mp4";
+    } else {
+      try { blob = await smallerPhoto(file); } catch (e) { toast("That photo could not be read"); return null; }
+    }
+    toast("Uploading…");
+    const path = `${me.id}/${Date.now()}.${ext}`;
+    const up = await sb.storage.from("media").upload(path, blob, { contentType });
+    if (fail(up.error)) return null;
+    return { media_url: sb.storage.from("media").getPublicUrl(path).data.publicUrl, media_type: type };
+  }
+
+  // A shared link (?post=id) opens that post on its own.
+  async function openShared() {
+    const id = new URLSearchParams(location.search).get("post");
+    if (!/^[0-9a-f-]{36}$/i.test(id || "")) return;
+    history.replaceState(null, "", location.pathname);
+    const html = await postsHtml(null, id);
+    showModal(`<button class="ghost" data-act="close">Close</button>${html}`);
+  }
+
+  async function postsHtml(authorIds, onlyId) {
     let query = sb.from("posts").select("*").order("created_at", { ascending: false }).limit(50);
     if (authorIds) query = query.in("author_id", authorIds);
+    if (onlyId) query = query.eq("id", onlyId);
     const { data: posts, error } = await query;
     if (fail(error)) return `<div class="card muted">Could not load posts.</div>`;
     if (!posts.length) return `<div class="card muted">No posts yet.</div>`;
@@ -105,10 +165,12 @@
           ${me && row.author_id === me.id ? `<button class="muted" data-act="delete" data-id="${esc(row.id)}">Delete</button>` : ""}
         </div>
         <div class="body">${esc(post.body)}</div>
+        ${mediaHtml(post)}
         <div class="row acts">
-          <button class="${liked ? "on" : ""}" data-act="like" data-id="${esc(post.id)}" data-on="${liked ? 1 : ""}">${liked ? "♥" : "♡"} ${l.length}</button>
-          <button data-act="comments" data-id="${esc(row.id)}">💬 ${c.length}</button>
-          <button class="${shared ? "shared" : ""}" data-act="share" data-id="${esc(post.id)}" data-on="${shared ? 1 : ""}">🔁 ${s.length}</button>
+          <button aria-label="Comment" data-act="comments" data-id="${esc(row.id)}">${svg(ICONS.comment)}${c.length}</button>
+          <button aria-label="Repost" class="${shared ? "shared" : ""}" data-act="share" data-id="${esc(post.id)}" data-on="${shared ? 1 : ""}">${svg(ICONS.repost)}${s.length}</button>
+          <button aria-label="Like" class="${liked ? "on" : ""}" data-act="like" data-id="${esc(post.id)}" data-on="${liked ? 1 : ""}">${svg(ICONS.like)}${l.length}</button>
+          <button aria-label="Share" data-act="link" data-id="${esc(post.id)}">${svg(ICONS.share)}</button>
         </div>
         ${open ? `<div style="margin-top:10px">${c.map((x) => {
           const a = nameOf(people.get(x.author_id));
@@ -123,8 +185,9 @@
     const seq = ++loadSeq;
     if (!me) return;
     const ids = filter === "mine" ? [me.id] : filter === "following" ? [me.id, ...following] : null;
+    if (!q("#sxList")) return;
     const [html, ers] = await Promise.all([postsHtml(ids), sb.from("follows").select("follower_id").eq("following_id", me.id)]);
-    if (seq !== loadSeq) return;
+    if (seq !== loadSeq || !q("#sxList")) return;
     q("#sxList").innerHTML = html;
     renderHead((ers.data || []).length);
   }
@@ -146,6 +209,18 @@
     q("#sxBack").style.display = view === "wallet" ? "block" : "none";
   }
 
+  function goHome(which) {
+    filter = which; window.NCTOExtras.leave(); renderHome(); show("home");
+    q("#sxHome").scrollTop = 0;
+    return loadFeed();
+  }
+  function page(html) { loadSeq++; q("#sxHome .wrap").innerHTML = html; q("#sxHome").scrollTop = 0; }
+  async function compose() {
+    await goHome("mine");
+    const button = q('[data-act="compose"]');
+    if (button) act(button);
+  }
+
   function renderHome() {
     const home = q("#sxHome .wrap");
     if (!me) {
@@ -155,10 +230,11 @@
         <div class="muted">Open the email on this device and tap the link.</div></div></div>`;
       return;
     }
-    home.innerHTML = `<div class="top"><span class="brand">NativeCTO</span><div class="row"><button class="ghost" data-act="refresh" aria-label="Refresh">↻</button><button class="wallet" data-act="wallet">Wallet</button><button class="ghost" data-act="signout">Sign out</button></div></div>
+    home.innerHTML = `<div class="top"><span class="brand">NativeCTO</span><div class="row"><button class="ghost" data-act="refresh" aria-label="Refresh">↻</button><button class="ghost" data-act="signout">Sign out</button></div></div>
       <div class="head" id="sxHead"></div>
       <div class="card"><button class="composer" data-act="compose">What's on your mind?</button>
-        <form data-form="post" id="sxComposer" style="display:none"><textarea name="body" rows="4" maxlength="500" placeholder="What's on your mind?" required></textarea>
+        <form data-form="post" id="sxComposer" style="display:none"><textarea name="body" rows="4" maxlength="500" placeholder="What's on your mind?"></textarea>
+          <label class="ghost" style="display:block;margin-top:8px">📷 Photo or 🎬 video (30s max)<input type="file" name="media" accept="image/*,video/*"></label>
           <div class="row between" style="margin-top:8px"><span class="muted">Everyone can see this</span><button class="btn">Post</button></div></form></div>
       <div class="row tabs" style="margin-top:14px">${[["mine", "My timeline"], ["following", "Following"], ["all", "Everyone"]].map(([k, t]) => `<button data-act="filter" data-id="${k}" class="${filter === k ? "sel" : ""}">${t}</button>`).join("")}</div>
       <div id="sxList"></div>`;
@@ -195,7 +271,7 @@
     const mine = me && id === me.id;
     showModal(`
       <div class="row between"><button class="ghost" data-act="${list ? "profile" : "close"}" data-id="${esc(id)}">${list ? "← Back" : "Close"}</button>
-        ${mine ? `<button class="btn" data-act="edit">Edit profile</button>` : `<button class="btn" data-act="follow" data-id="${esc(id)}">${following.has(id) ? "Following ✓" : "Follow"}</button>`}</div>
+        ${mine ? `<button class="btn" data-act="edit">Edit profile</button>` : `<div class="row"><button class="ghost" data-act="message" data-id="${esc(id)}">Message</button><button class="btn" data-act="follow" data-id="${esc(id)}">${following.has(id) ? "Following ✓" : "Follow"}</button></div>`}</div>
       <div style="text-align:center;margin-top:8px"><div style="display:inline-block">${avatar(p, "big")}</div>
         <h2 style="margin:8px 0 0;font-size:19px">${esc(p.display_name)}</h2><div class="muted">@${esc(p.handle)}</div>
         <div class="body">${esc(p.bio)}</div>
@@ -261,7 +337,7 @@
 
   // Coins follow the account: load the saved wallet, or save the starting one.
   async function loadWallet() {
-    const { data, error } = await sb.from("wallets").select("*").eq("user_id", me.id).maybeSingle();
+    const { data, error } = await sb.rpc("ensure_wallet");
     if (!fail(error)) app.applyWallet(data);
   }
 
@@ -269,6 +345,7 @@
     if ((user?.id || null) === (me?.id || null) && user) return;
     me = user || null; myProfile = null; filter = "mine"; closeModal();
     q("#btnCloseAccountModal").click();
+    window.NCTOExtras.userChanged(me);
     renderHome(); show("home");
     if (me) {
       app.useUser(me);
@@ -281,6 +358,7 @@
     applyProfile();
     await loadFeed();
     app.ready();
+    openShared();
   }
 
   async function refresh() {
@@ -291,8 +369,14 @@
   async function act(el) {
     const { act: a, id } = el.dataset;
     if (a === "close") return closeModal();
-    if (a === "home") { show("home"); return loadFeed(); }
-    if (a === "wallet") return show("wallet");
+    if (a === "home") return goHome(filter);
+    if (a === "wallet") return window.NCTOExtras.openWallet();
+    if (a === "message") return window.NCTOExtras.openThread(id);
+    if (a === "link") {
+      const url = `${location.origin}${location.pathname}?post=${id}`;
+      if (navigator.share) return navigator.share({ title: "NativeCTO", url }).catch(() => {});
+      return navigator.clipboard.writeText(url).then(() => toast("Link copied"));
+    }
     if (a === "oauth") return q("#" + el.dataset.id).click();
     if (a === "signout") return q("#btnSignOutAccount").click();
     if (a === "compose") { if (!requireProfile()) return; el.style.display = "none"; q("#sxComposer").style.display = "block"; return q("#sxComposer textarea").focus(); }
@@ -311,7 +395,12 @@
     let res;
     if (a === "like") res = el.dataset.on ? await sb.from("post_likes").delete().eq("post_id", id).eq("user_id", me.id) : await sb.from("post_likes").insert({ post_id: id, user_id: me.id });
     else if (a === "share") res = el.dataset.on ? await sb.from("posts").delete().eq("repost_of", id).eq("author_id", me.id) : await sb.from("posts").insert({ author_id: me.id, body: "", repost_of: id });
-    else if (a === "delete") { if (!confirm("Delete this post?")) return; res = await sb.from("posts").delete().eq("id", id); }
+    else if (a === "delete") { if (!confirm("Delete this post?")) return;
+      const old = await sb.from("posts").select("media_url").eq("id", id).maybeSingle();
+      res = await sb.from("posts").delete().eq("id", id);
+      const file = old.data?.media_url?.split("/object/public/media/")[1];
+      if (!res.error && file) await sb.storage.from("media").remove([file]);
+    }
     else if (a === "uncomment") res = await sb.from("comments").delete().eq("id", id);
     else if (a === "follow") {
       res = following.has(id) ? await sb.from("follows").delete().eq("follower_id", me.id).eq("following_id", id) : await sb.from("follows").insert({ follower_id: me.id, following_id: id });
@@ -327,10 +416,16 @@
     if (!requireProfileFor(kind)) return;
     if (kind === "profile") return saveProfile(form);
     const body = form.body.value.trim();
-    if (!body) return;
+    const file = kind === "post" ? form.media.files[0] : null;
+    if (!body && !file) return;
+    const button = form.querySelector(".btn");
+    button.disabled = true;
+    const media = file ? await uploadMedia(file) : {};
+    if (!media) { button.disabled = false; return; }
     const res = kind === "post"
-      ? await sb.from("posts").insert({ author_id: me.id, body })
+      ? await sb.from("posts").insert({ author_id: me.id, body, ...media })
       : await sb.from("comments").insert({ post_id: form.dataset.id, author_id: me.id, body });
+    button.disabled = false;
     if (fail(res.error)) return;
     form.reset();
     if (kind === "post") { form.style.display = "none"; q('[data-act="compose"]').style.display = ""; }
@@ -346,16 +441,23 @@
     panel.classList.add("sx");
     panel.innerHTML = `<button class="btn" data-act="home" style="width:100%">Open my timeline</button>`;
     document.body.insertAdjacentHTML("beforeend", `<div id="sxHome" class="sx"><div class="wrap"></div></div><button id="sxBack" class="sx">← My timeline</button><div id="sxModal" class="sx sx-modal" role="dialog" aria-modal="true"><div></div></div>`);
-    q("#sxBack").addEventListener("click", () => { show("home"); loadFeed(); });
+    q("#sxBack").addEventListener("click", () => goHome(filter));
+    window.NCTOExtras.init({
+      sb: () => sb, me: () => me, esc, toast, fail, avatar, profilesById, closeModal, show, goHome, compose, page, requireProfile,
+      following: () => [...following], applyWallet: app.applyWallet, nctoPrice: app.nctoPrice,
+    });
     // The old sandbox profile tools don't apply once real accounts are on.
     ["#savedAccountsSection", "#authTabCreate", "#createAccountForm", "#recoverAccountForm"].forEach((s) => {
       const el = q(s); (s === "#authTabCreate" ? el.parentElement : el).style.display = "none";
     });
     [panel, q("#sxHome"), q("#sxModal")].forEach((root) => {
       root.addEventListener("click", (e) => { const el = e.target.closest("[data-act]"); if (el) act(el); else if (e.target.id === "sxModal") closeModal(); });
-      root.addEventListener("submit", (e) => { e.preventDefault(); submit(e.target); });
+      root.addEventListener("submit", (e) => { if (!e.target.dataset.form) return; e.preventDefault(); submit(e.target); });
     });
-    q('[data-tab="timeline"]').addEventListener("click", () => { show("home"); loadFeed(); });
+    q('[data-tab="timeline"]').addEventListener("click", () => goHome(filter));
+    // The old device-only chat and the reset button don't apply to real accounts.
+    q('[data-tab="chat"]').style.display = "none";
+    q("#btnResetWallet").style.display = "none";
     // Deferred: calling Supabase inside this callback can deadlock it.
     sb.auth.onAuthStateChange((_event, session) => setTimeout(() => setUser(session?.user), 0));
   }
