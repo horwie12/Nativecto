@@ -255,7 +255,7 @@
   function renderHead(followers) {
     const acc = app.getAccount();
     const p = myProfile || { display_name: acc.displayName };
-    q("#sxHead").style.cssText = headStyle(p);
+    q("#sxHead").style.cssText = "margin-top:10px;" + headStyle(p);
     q("#sxHead").innerHTML = `${profileTop(p, Boolean(myProfile))}
       <h2 style="margin:8px 0 0;font-size:22px">${esc(p.display_name)}</h2>
       <div class="muted">${myProfile ? "@" + esc(myProfile.handle) : "Profile not created yet"}</div>
@@ -292,7 +292,8 @@
       return;
     }
     home.innerHTML = `<div class="top"><span class="brand">NativeCTO</span><div class="row"><button class="ghost" data-act="refresh" aria-label="Refresh">↻</button><button class="ghost" data-act="signout">Sign out</button></div></div>
-      <div class="head" id="sxHead"></div>
+      <div class="search"><input data-find="users" type="search" placeholder="🔍 Search people" autocapitalize="off" autocomplete="off" aria-label="Search people"></div><div id="sxResults"></div>
+      <div class="head" id="sxHead" style="margin-top:10px"></div>
       <div class="tray" id="sxStories" style="margin-top:12px;padding-bottom:0"></div>
       <div class="card"><button class="composer" data-act="compose">What's on your mind?</button>
         <form data-form="post" id="sxComposer" style="display:none"><textarea name="body" rows="4" maxlength="500" placeholder="What's on your mind?"></textarea>
@@ -442,6 +443,7 @@
     q("#btnCloseAccountModal").click();
     window.NCTOExtras.userChanged(me);
     window.NCTOStories.userChanged();
+    window.NCTOReels.close();
     renderHome(); show("home");
     if (me) {
       app.useUser(me);
@@ -546,6 +548,7 @@
       themes: THEMES, themeOf, following: () => [...following], applyWallet: app.applyWallet, nctoPrice: app.nctoPrice,
     });
     window.NCTOStories.init({ sb: () => sb, me: () => me, esc, toast, fail, avatar, profilesById, requireProfile, uploadMedia, goHome, following: () => [...following] });
+    window.NCTOReels.init({ sb: () => sb, me: () => me, esc, toast, fail, ago, avatar, profilesById, requireProfile, openProfile, following: () => [...following] });
     // The old sandbox profile tools don't apply once real accounts are on.
     ["#savedAccountsSection", "#authTabCreate", "#createAccountForm", "#recoverAccountForm"].forEach((s) => {
       const el = q(s); (s === "#authTabCreate" ? el.parentElement : el).style.display = "none";

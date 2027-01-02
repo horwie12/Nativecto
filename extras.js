@@ -33,6 +33,7 @@
   const icon = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
   const NAV = [
     ["home", "Home", '<path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h13V10"/>'],
+    ["reels", "Reels", '<rect x="3" y="3" width="18" height="18" rx="5"/><path d="m10 9 5 3-5 3Z"/>'],
     ["explore", "Explore", '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>'],
     ["post", "Post", '<rect x="3.5" y="3.5" width="17" height="17" rx="5"/><path d="M12 8v8M8 12h8"/>'],
     ["wallet", "Crypto", '<rect x="3" y="6" width="18" height="13" rx="3"/><path d="M16 12.5h2M6 6l10-2.5V6"/>'],
@@ -65,6 +66,8 @@
   async function nav(tab) {
     if (!s.me()) return;
     stopChat(); s.closeModal();
+    window.NCTOReels.close();
+    if (tab === "reels") { select(tab); s.show("home"); return window.NCTOReels.show(); }
     if (tab === "home" || tab === "explore") { select(tab); return s.goHome(tab === "home" ? "mine" : "all"); }
     if (tab === "post") { select("home"); return s.compose(); }
     if (!s.requireProfile()) return;
@@ -112,6 +115,7 @@
         <input name="usd" inputmode="decimal" placeholder="Amount in USDT" required style="margin-top:8px">
         <div class="row" style="margin-top:8px"><button class="btn" name="side" value="buy" style="flex:1">Buy</button><button class="ghost" name="side" value="sell" style="flex:1">Sell</button></div></form>
       <form class="card" data-xform="send"><b>Send coins</b>
+        <div class="muted" style="margin-top:4px">These are practice coins with no cash value. Never pay money for them.</div>
         <input name="email" type="email" placeholder="Their sign-up email" required style="margin-top:8px">
         <select name="coin" style="margin-top:8px">${options([["usdt", "USDT"], ["ncto", "NCTO"], ...others])}</select>
         <input name="amount" inputmode="decimal" placeholder="How many coins" required style="margin-top:8px">
@@ -179,6 +183,30 @@
       return dec.decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: un64(m.iv), additionalData: enc.encode(m.sender_id + m.recipient_id) }, key, un64(m.ciphertext)));
     } catch (e) { return null; }
   }
+  const REEL = /^reel:([0-9a-f-]{1,36}|[a-z0-9]{1,12})$/i;
+  const messageHtml = (text) => {
+    const reel = REEL.exec(text);
+    return reel ? `<button class="ghost" data-x="reel" data-id="${s.esc(reel[1])}">▶ Watch reel</button>` : s.esc(text);
+  };
+
+  // Sends a message from outside the chat screen (used by reel sharing).
+  async function sendTo(id, text) {
+    const me = s.me().id, sb = s.sb();
+    const [own, theirs] = await Promise.all([
+      sb.from("chat_keys").select("public_key").eq("user_id", me).maybeSingle(),
+      sb.from("chat_keys").select("public_key").eq("user_id", id).maybeSingle(),
+    ]);
+    if (s.fail(own.error) || s.fail(theirs.error)) return false;
+    const saved = own.data && (await idb("readonly", (st) => st.get(me)));
+    if (!saved || saved.x !== own.data.public_key.x) { s.toast("Open the Chat tab and unlock your chats first"); return false; }
+    if (!theirs.data) { s.toast("They have not turned on chat yet"); return false; }
+    myKey = saved.key; myKeyOwner = me;
+    const key = await sharedKey(theirs.data.public_key), iv = crypto.getRandomValues(new Uint8Array(12));
+    const cipher = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: enc.encode(me + id) }, key, enc.encode(text));
+    const { error } = await sb.from("dm").insert({ sender_id: me, recipient_id: id, iv: b64(iv), ciphertext: b64(cipher) });
+    return !s.fail(error);
+  }
+
   const pairOf = (other) => { const [a, b] = [s.me().id, other].sort(); return { a, b }; };
 
   /* ---------- New-message watcher: badge, pop-up, chat list ---------- */
@@ -213,7 +241,7 @@
     if (myKey && k.data) text = await decrypt(m, await sharedKey(k.data.public_key));
     const box = q("#sxPop");
     box.dataset.id = m.sender_id;
-    box.innerHTML = `<div class="row">${s.avatar(p)}<span style="min-width:0"><b>${s.esc(p.display_name)}</b>${count > 1 ? ` <span class="badge">${count}</span>` : ""}<br>${s.esc(text ? text.slice(0, 80) : "🔒 Sent you a message")}</span></div>`;
+    box.innerHTML = `<div class="row">${s.avatar(p)}<span style="min-width:0"><b>${s.esc(p.display_name)}</b>${count > 1 ? ` <span class="badge">${count}</span>` : ""}<br>${s.esc(!text ? "🔒 Sent you a message" : REEL.test(text) ? "🎬 Sent you a reel" : text.slice(0, 80))}</span></div>`;
     box.style.display = "block";
     navigator.vibrate?.(150);
     clearTimeout(box.hideTimer);
@@ -350,7 +378,7 @@
     box.innerHTML = out.map(({ m, text }) => {
       const label = dayLabel(m.created_at), separator = label !== day ? `<div class="day">${s.esc((day = label))}</div>` : "";
       const mine = m.sender_id === me;
-      return `${separator}<div class="msg ${mine ? "me" : ""}">${s.esc(text)}<span class="stamp">${clock(m.created_at)}${mine ? (m.read_at ? " · ✓✓ Seen" : " · ✓ Sent") : ""}</span></div>`;
+      return `${separator}<div class="msg ${mine ? "me" : ""}">${messageHtml(text)}<span class="stamp">${clock(m.created_at)}${mine ? (m.read_at ? " · ✓✓ Seen" : " · ✓ Sent") : ""}</span></div>`;
     }).join("") || `<div class="muted" style="text-align:center;padding-top:20px">Say hello.</div>`;
     // Scroll down for new messages only, not when a receipt changes.
     if (list.length !== t.count) q("#sxThread").scrollTop = q("#sxThread").scrollHeight;
@@ -391,6 +419,7 @@
       const a = el.dataset.x;
       if (a === "terminal") { stopChat(); s.show("wallet"); }
       else if (a === "chats") openChats();
+      else if (a === "reel") { stopChat(); select("reels"); window.NCTOReels.show(el.dataset.id); }
       else if (a === "thread") openThread(el.dataset.id);
       else if (a === "designs") q("#sxDesigns").style.display = q("#sxDesigns").style.display === "none" ? "block" : "none";
       else if (a === "design" && peer) {
@@ -424,5 +453,5 @@
     select("home");
   }
 
-  window.NCTOExtras = { init, userChanged, openThread, openWallet: () => nav("wallet"), leave: stopChat };
+  window.NCTOExtras = { init, userChanged, openThread, sendTo, openWallet: () => nav("wallet"), leave: stopChat };
 })();
