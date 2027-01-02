@@ -58,6 +58,9 @@
   .sx .swatches input{position:absolute;opacity:0;width:1px}
   .sx .swatches span{display:block;width:38px;height:38px;border-radius:50%;border:3px solid transparent;margin:0 auto 3px}
   .sx .swatches input:checked+span{border-color:#fff}
+  #sxUpload{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(96px + env(safe-area-inset-bottom));z-index:75;width:min(520px,92vw);box-sizing:border-box;padding:14px 16px;border-radius:20px;background:rgba(15,23,42,.96);border:1px solid rgba(255,255,255,.2);box-shadow:0 12px 40px rgba(0,0,0,.6)}
+  #sxUpload .track{height:10px;border-radius:999px;background:rgba(255,255,255,.14);overflow:hidden;margin:10px 0 6px}
+  #sxUpload .track div{height:100%;width:0;background:linear-gradient(90deg,#34d399,#22d3ee);transition:width .2s}
   #sxBack{position:fixed;left:12px;bottom:92px;z-index:40;display:none;background:#22d3ee;color:#020617;font-weight:700;border-radius:999px;padding:12px 18px;box-shadow:0 8px 24px rgba(0,0,0,.5)}`;
 
   const avatar = (p, cls = "") => /^https:\/\//.test(p?.avatar_url || "")
@@ -155,21 +158,70 @@
     c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
     return new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.85));
   }
+  // Upload card with a live percentage. supabase-js reports no progress, so the file is sent with XMLHttpRequest.
+  let activeUpload = null;
+  function progress(text, percent) {
+    let card = q("#sxUpload");
+    if (!card) {
+      document.body.insertAdjacentHTML("beforeend", `<div id="sxUpload" class="sx" role="status"><div class="row between"><b></b><button class="ghost" type="button">Cancel</button></div><div class="track"><div></div></div><div class="muted"></div></div>`);
+      card = q("#sxUpload");
+      card.querySelector("button").addEventListener("click", () => activeUpload?.abort());
+    }
+    card.querySelector("b").textContent = percent === null ? text : `${text} ${percent}%`;
+    card.querySelector(".track div").style.width = `${percent || 0}%`;
+    card.querySelector(".muted").textContent = "";
+    return card;
+  }
+  const hideProgress = () => q("#sxUpload")?.remove();
+
+  async function sendFile(path, blob, label) {
+    const cfg = window.NCTO_AUTH_CONFIG, { data } = await sb.auth.getSession();
+    if (!data.session) return { error: { message: "Sign in again to upload" } };
+    return new Promise((done) => {
+      const xhr = new XMLHttpRequest(), form = new FormData();
+      form.append("cacheControl", "3600");
+      form.append("", blob);
+      xhr.open("POST", `${cfg.supabaseUrl}/storage/v1/object/media/${path}`);
+      xhr.setRequestHeader("Authorization", `Bearer ${data.session.access_token}`);
+      xhr.setRequestHeader("apikey", cfg.supabaseAnonKey);
+      xhr.upload.onprogress = (e) => {
+        if (!e.lengthComputable) return;
+        // Hold at 99% until the server confirms it has saved the file.
+        const card = progress(label, Math.min(99, Math.floor((e.loaded / e.total) * 100)));
+        card.querySelector(".muted").textContent = `${(e.loaded / 1048576).toFixed(1)} of ${(e.total / 1048576).toFixed(1)} MB`;
+        if (e.loaded >= e.total) card.querySelector(".muted").textContent = "Processing…";
+      };
+      const end = (error) => { activeUpload = null; done({ error }); };
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300) { progress(label, 100); return end(null); }
+        let message = `Upload failed (${xhr.status})`;
+        try { message = JSON.parse(xhr.responseText).message || message; } catch (e) {}
+        end({ message });
+      };
+      xhr.onerror = () => end({ message: "Upload failed. Check your connection and try again." });
+      xhr.onabort = () => end({ message: "Upload cancelled" });
+      activeUpload = xhr;
+      xhr.send(form);
+    });
+  }
+
   // Returns the columns to add to the post, or null if the file was refused.
-  async function uploadMedia(file, recorded) {
-    let blob = file, type = "image", ext = "jpg", contentType = "image/jpeg";
+  async function uploadMedia(file, recorded, count = "") {
+    let blob = file, type = "image", ext = "jpg";
     if (file.type.startsWith("video/")) {
       const seconds = recorded ? 0 : await videoSeconds(file);
       if (!(seconds <= 30.5)) { toast(seconds > 30.5 ? "Videos can be 30 seconds at most" : "That video could not be read"); return null; }
       if (file.size > 50 * 1024 * 1024) { toast("That video is over 50 MB"); return null; }
-      type = "video"; contentType = file.type;
+      type = "video";
       ext = file.type === "video/quicktime" ? "mov" : file.type === "video/webm" ? "webm" : "mp4";
     } else {
       try { blob = await smallerPhoto(file); } catch (e) { toast("That photo could not be read"); return null; }
     }
-    toast("Uploading…");
-    const path = `${me.id}/${Date.now()}.${ext}`;
-    const up = await sb.storage.from("media").upload(path, blob, { contentType });
+    const label = `Uploading ${type === "video" ? "video" : "photo"}${count}`;
+    progress(label, 0);
+    const path = `${me.id}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`;
+    const up = await sendFile(path, blob, label);
+    hideProgress();
     if (fail(up.error)) return null;
     return { media_url: sb.storage.from("media").getPublicUrl(path).data.publicUrl, media_type: type };
   }

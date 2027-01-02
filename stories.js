@@ -1,7 +1,7 @@
 /* NativeCTO stories and in-site camera. */
 (function () {
   "use strict";
-  let s, groups = [], stream = null, recorder = null, facing = "user", captured = null, ticker = null, viewTimer = null, previewUrl = null, session = 0;
+  let s, groups = [], stream = null, recorder = null, facing = "user", captured = null, ticker = null, viewTimer = null, previewUrl = null, session = 0, thumbs = [];
   const q = (x) => document.querySelector(x);
   const url = (u) => (/^https:\/\//.test(u || "") ? s.esc(u) : "");
 
@@ -20,6 +20,10 @@
   #sxStory .bars{display:flex;gap:4px;margin-bottom:8px}.bars i{flex:1;height:3px;border-radius:3px;background:rgba(255,255,255,.3);overflow:hidden}
   .bars b{display:block;height:100%;width:0;background:#fff}.bars b.done{width:100%}
   #sxStory .tap{position:absolute;top:80px;bottom:80px;width:40%;z-index:1}
+  #sxCam .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:calc(10px + env(safe-area-inset-top)) 10px 10px;width:100%;height:100%;box-sizing:border-box;overflow-y:auto;align-content:start}
+  #sxCam .grid>div{position:relative;aspect-ratio:3/4}
+  #sxCam .stage .grid img,#sxCam .stage .grid video{object-fit:cover;border-radius:12px}
+  #sxCam .grid button{position:absolute;top:4px;right:4px;width:28px;height:28px;border-radius:50%;background:rgba(0,0,0,.7)}
   #sxCam .bar{padding:12px 14px calc(14px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:10px}
   #sxCam .shutter{width:76px;height:76px;border-radius:50%;border:5px solid #fff;background:#f43f5e;margin:0 auto;display:block}
   #sxCam .shutter.rec{border-radius:22px;box-shadow:0 0 0 8px rgba(244,63,94,.35)}
@@ -135,7 +139,7 @@
     box.innerHTML = `<div class="stage"><video autoplay muted playsinline style="${facing === "user" ? "transform:scaleX(-1)" : ""}"></video><div class="clock">0:00 / 0:30</div></div>
       <div class="bar"><button class="shutter" data-c="record" aria-label="Record video"></button><div class="muted" style="text-align:center">Red button records up to 30 seconds</div>
         <div class="row between"><button class="ghost" data-c="close">Close</button><button class="ghost" data-c="photo">📷 Take photo</button><button class="ghost" data-c="flip">🔄 Flip</button></div>
-        <label class="ghost" style="text-align:center">Choose from phone<input type="file" accept="image/*,video/*" data-c="file" style="display:none"></label></div>`;
+        <label class="ghost" style="text-align:center">Choose from phone (pick one or many)<input type="file" accept="image/*,video/*" multiple data-c="file" style="display:none"></label></div>`;
     const video = { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } };
     let media = null;
     try { media = await navigator.mediaDevices.getUserMedia({ video, audio: true }); }
@@ -195,9 +199,50 @@
         <div class="row between"><button class="ghost" data-c="close">Discard</button><button class="ghost" data-c="retake">Retake</button></div></div>`;
   }
 
+  // Several photos and videos at once: they become separate stories, in the order picked.
+  function previewMany(files) {
+    session++;
+    stopStream();
+    if (files.length > 10) s.toast("Only the first 10 were added");
+    captured = { files: files.slice(0, 10) };
+    URL.revokeObjectURL(previewUrl);
+    thumbs.forEach((u) => URL.revokeObjectURL(u));
+    thumbs = captured.files.map((f) => URL.createObjectURL(f));
+    drawMany();
+  }
+  function drawMany() {
+    q("#sxCam").innerHTML = `<div class="stage"><div class="grid">${captured.files.map((f, i) => `<div>${f.type.startsWith("video/") ? `<video muted playsinline preload="metadata" src="${thumbs[i]}#t=0.1"></video>` : `<img alt="" src="${thumbs[i]}">`}<button data-c="drop" data-i="${i}" aria-label="Remove">✕</button></div>`).join("")}</div></div>
+      <div class="bar"><button class="btn" data-c="story">Add ${captured.files.length} to story</button>
+        <div class="row between"><button class="ghost" data-c="close">Discard</button><button class="ghost" data-c="retake">Back to camera</button></div></div>`;
+  }
+
+  async function publishMany() {
+    const item = captured, total = item.files.length, failed = [];
+    item.busy = true;
+    let added = 0;
+    for (let i = 0; i < total; i++) {
+      // Discarding while uploading stops the rest.
+      if (captured !== item) break;
+      const media = await s.uploadMedia(item.files[i], false, ` ${i + 1} of ${total}`);
+      const res = media && (await s.sb().from("stories").insert({ author_id: s.me().id, ...media }));
+      if (media && !s.fail(res.error)) added++;
+      else failed.push(i);
+    }
+    item.busy = false;
+    if (added) s.toast(`Added ${added} of ${total} to your story`, "buy");
+    if (captured !== item) return s.goHome("mine");
+    if (!failed.length) { closeCamera(); return s.goHome("mine"); }
+    // Keep only what didn't upload, so trying again can't post anything twice.
+    thumbs = thumbs.filter((_, i) => failed.includes(i));
+    item.files = item.files.filter((_, i) => failed.includes(i));
+    drawMany();
+    if (added) render();
+  }
+
   async function publish(target) {
     const item = captured;
     if (!item || item.busy) return;
+    if (item.files) return publishMany();
     item.busy = true;
     const caption = q("#sxCam [name=caption]").value.trim();
     const media = await s.uploadMedia(item.file, item.recorded);
@@ -234,9 +279,18 @@
       else if (a === "photo") snap();
       else if (a === "flip") { facing = facing === "user" ? "environment" : "user"; live(); }
       else if (a === "retake") live();
+      else if (a === "drop") {
+        if (captured?.busy) return;
+        const i = Number(c.dataset.i);
+        captured.files.splice(i, 1); thumbs.splice(i, 1);
+        captured.files.length ? drawMany() : live();
+      }
       else publish(a);
     });
-    document.addEventListener("change", (e) => { if (e.target.dataset?.c === "file" && e.target.files[0]) preview(e.target.files[0], false); });
+    document.addEventListener("change", (e) => {
+      if (e.target.dataset?.c !== "file" || !e.target.files.length) return;
+      e.target.files.length > 1 ? previewMany([...e.target.files]) : preview(e.target.files[0], false);
+    });
   }
 
   function userChanged() { closeViewer(); closeCamera(); }
