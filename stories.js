@@ -47,7 +47,7 @@
     tray.innerHTML = groups.map((g, i) => {
       const mine = g.id === me.id;
       const latest = g.items[g.items.length - 1];
-      return `<button data-story="${i}"><span class="ring ${g.items.length ? "live" : ""}">${s.avatar(g.person)}${mine ? `<span class="plus" data-story-add="1">+</span>` : ""}</span>${mine ? "Your story" : s.esc(g.person.display_name)}${latest ? `<br><span class="muted">${age(latest.created_at)}</span>` : ""}</button>`;
+      return `<button data-story="${i}"><span class="ring ${g.items.length ? "live" : ""}">${s.avatar(g.person)}${mine ? `<span class="plus" data-story-add="1">+</span>` : ""}</span>${mine ? "Your story" : s.esc(g.person.display_name)}${s.badge(g.id)}${latest ? `<br><span class="muted">${age(latest.created_at)}</span>` : ""}</button>`;
     }).join("");
   }
 
@@ -75,7 +75,7 @@
     const box = q("#sxStory");
     box.style.display = "flex";
     box.innerHTML = `<div class="top"><div class="bars">${group.items.map((_, n) => `<i><b class="${n < i ? "done" : ""}"></b></i>`).join("")}</div>
-        <div class="row between"><span class="row">${s.avatar(group.person)}<b>${s.esc(group.person.display_name)}</b><span style="opacity:.75;font-size:12px">${age(item.created_at)}</span></span>
+        <div class="row between"><span class="row">${s.avatar(group.person)}<b>${s.esc(group.person.display_name)}${s.badge(group.id)}</b><span style="opacity:.75;font-size:12px">${age(item.created_at)}</span></span>
         <span class="row">${mine ? `<button class="ghost" data-v="delete">Delete</button>` : ""}<button class="ghost" data-v="close" aria-label="Close">✕</button></span></div></div>
       <div class="stage">${video ? `<video playsinline autoplay src="${url(item.media_url)}"></video>` : `<img alt="" src="${url(item.media_url)}">`}</div>
       <button class="tap" data-v="prev" style="left:0" aria-label="Previous"></button><button class="tap" data-v="next" style="right:0;width:60%" aria-label="Next"></button>`;

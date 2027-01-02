@@ -67,11 +67,22 @@
     ? `<img class="av ${cls}" src="${esc(p.avatar_url)}" alt="">`
     : `<span class="av ${cls}">${esc((p?.display_name || "M").slice(0, 1).toUpperCase())}</span>`;
 
+  // Who has a badge. Only the server can change this list.
+  const verified = new Set();
+  const badgeIcon = `<svg viewBox="0 0 24 24" role="img" aria-label="Verified" style="display:inline-block;width:1em;height:1em;vertical-align:-.15em;margin-left:3px"><path fill="#1d9bf0" d="m12 1 3 2.6 4-.1.9 3.9 3.2 2.3L21.6 13l1.5 3.7-3.2 2.3-.9 3.9-4-.1L12 25.4 9 22.8l-4 .1-.9-3.9L.9 16.7 2.4 13 .9 9.7l3.2-2.3L5 3.5l4 .1Z" transform="translate(0 -1.2) scale(1 .98)"/><path fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" d="m7.5 12.2 3 3 6-6.2"/></svg>`;
+  const badge = (id) => (verified.has(id) ? badgeIcon : "");
+  async function loadBadges(ids) {
+    const { data, error } = await sb.from("verified").select("user_id").in("user_id", ids);
+    if (error) return; // update6_setup.sql not run yet
+    ids.forEach((id) => verified.delete(id));
+    data.forEach((r) => verified.add(r.user_id));
+  }
+
   async function profilesById(ids) {
     const map = new Map();
     const list = [...new Set(ids)];
     if (!list.length) return map;
-    const { data, error } = await sb.from("profiles").select("*").in("id", list);
+    const [{ data, error }] = await Promise.all([sb.from("profiles").select("*").in("id", list), loadBadges(list)]);
     if (!fail(error)) data.forEach((p) => map.set(p.id, p));
     return map;
   }
@@ -273,7 +284,7 @@
       return `<article class="card">
         ${row.repost_of ? `<div class="muted">🔁 ${esc(nameOf(people.get(row.author_id)).display_name)} reshared</div>` : ""}
         <div class="row between">
-          <button class="row" data-act="profile" data-id="${esc(post.author_id)}">${avatar(author)}<span style="text-align:left"><b>${esc(author.display_name)}</b><br><span class="muted">@${esc(author.handle)} · ${ago(post.created_at)}</span></span></button>
+          <button class="row" data-act="profile" data-id="${esc(post.author_id)}">${avatar(author)}<span style="text-align:left"><b>${esc(author.display_name)}${badge(post.author_id)}</b><br><span class="muted">@${esc(author.handle)} · ${ago(post.created_at)}</span></span></button>
           ${me && row.author_id === me.id ? `<button class="muted" data-act="delete" data-id="${esc(row.id)}">Delete</button>` : ""}
         </div>
         <div class="body">${esc(post.body)}</div>
@@ -286,7 +297,7 @@
         </div>
         ${open ? `<div style="margin-top:10px">${c.map((x) => {
           const a = nameOf(people.get(x.author_id));
-          return `<div class="row between" style="margin-top:6px;align-items:flex-start"><div><button data-act="profile" data-id="${esc(x.author_id)}"><b>${esc(a.display_name)}</b></button> <span class="muted">${ago(x.created_at)}</span><div style="overflow-wrap:anywhere">${esc(x.body)}</div></div>${me && x.author_id === me.id ? `<button class="muted" data-act="uncomment" data-id="${esc(x.id)}">✕</button>` : ""}</div>`;
+          return `<div class="row between" style="margin-top:6px;align-items:flex-start"><div><button data-act="profile" data-id="${esc(x.author_id)}"><b>${esc(a.display_name)}${badge(x.author_id)}</b></button> <span class="muted">${ago(x.created_at)}</span><div style="overflow-wrap:anywhere">${esc(x.body)}</div></div>${me && x.author_id === me.id ? `<button class="muted" data-act="uncomment" data-id="${esc(x.id)}">✕</button>` : ""}</div>`;
         }).join("")}
           <form class="row" data-form="comment" data-id="${esc(post.id)}" style="margin-top:8px"><input name="body" maxlength="300" placeholder="Write a comment…" required><button class="btn">Reply</button></form></div>` : ""}
       </article>`;
@@ -298,7 +309,7 @@
     if (!me) return;
     const ids = filter === "mine" ? [me.id] : filter === "following" ? [me.id, ...following] : null;
     if (!q("#sxList")) return;
-    const [html, ers] = await Promise.all([postsHtml(ids), sb.from("follows").select("follower_id").eq("following_id", me.id)]);
+    const [html, ers] = await Promise.all([postsHtml(ids), sb.from("follows").select("follower_id").eq("following_id", me.id), loadBadges([me.id])]);
     if (seq !== loadSeq || !q("#sxList")) return;
     q("#sxList").innerHTML = html;
     renderHead((ers.data || []).length);
@@ -309,11 +320,12 @@
     const p = myProfile || { display_name: acc.displayName };
     q("#sxHead").style.cssText = "margin-top:10px;" + headStyle(p);
     q("#sxHead").innerHTML = `${profileTop(p, Boolean(myProfile))}
-      <h2 style="margin:8px 0 0;font-size:22px">${esc(p.display_name)}</h2>
+      <h2 style="margin:8px 0 0;font-size:22px">${esc(p.display_name)}${badge(me.id)}</h2>
       <div class="muted">${myProfile ? "@" + esc(myProfile.handle) : "Profile not created yet"}</div>
       <div class="body" style="padding:0 14px">${esc(myProfile?.bio)}</div>${linksHtml(myProfile || {})}
       <div class="row" style="justify-content:center;gap:22px"><button data-act="list" data-id="${esc(me.id)}" data-list="following"><b>${following.size}</b> Following</button><button data-act="list" data-id="${esc(me.id)}" data-list="followers"><b>${followers}</b> Followers</button></div>
-      <div class="row" style="justify-content:center;margin-top:12px"><button class="ghost" data-act="edit">Edit profile</button><button class="wallet" data-act="wallet">👛 My crypto wallet</button></div>`;
+      <div class="row" style="justify-content:center;margin-top:12px"><button class="ghost" data-act="edit">Edit profile</button><button class="wallet" data-act="wallet">👛 My crypto wallet</button></div>
+      <button class="ghost" data-act="verify" style="margin-top:10px">${badgeIcon} Verification</button>`;
   }
 
   // "home" is the timeline (or the sign-in screen); "wallet" is the trading terminal.
@@ -382,7 +394,7 @@
     if (list) {
       const ids = list === "followers" ? followers : follows;
       const map = await profilesById(ids);
-      content = ids.length ? ids.map((x) => { const u = nameOf(map.get(x)); return `<button class="row card" style="width:100%" data-act="profile" data-id="${esc(x)}">${avatar(u)}<span style="text-align:left"><b>${esc(u.display_name)}</b><br><span class="muted">@${esc(u.handle)}</span></span></button>`; }).join("") : `<div class="card muted">Nobody yet.</div>`;
+      content = ids.length ? ids.map((x) => { const u = nameOf(map.get(x)); return `<button class="row card" style="width:100%" data-act="profile" data-id="${esc(x)}">${avatar(u)}<span style="text-align:left"><b>${esc(u.display_name)}${badge(x)}</b><br><span class="muted">@${esc(u.handle)}</span></span></button>`; }).join("") : `<div class="card muted">Nobody yet.</div>`;
     } else content = await postsHtml([id]);
     if (!viewing || viewing.id !== id || viewing.list !== list) return;
     const mine = me && id === me.id;
@@ -390,7 +402,7 @@
       <div class="row between"><button class="ghost" data-act="${list ? "profile" : "close"}" data-id="${esc(id)}">${list ? "← Back" : "Close"}</button>
         ${mine ? `<button class="btn" data-act="edit">Edit profile</button>` : `<div class="row"><button class="ghost" data-act="message" data-id="${esc(id)}">Message</button><button class="btn" data-act="follow" data-id="${esc(id)}">${following.has(id) ? "Following ✓" : "Follow"}</button></div>`}</div>
       <div class="head" style="text-align:center;margin-top:10px;border:1px solid;border-radius:22px;padding-bottom:12px;${headStyle(p)}">${profileTop(p, false)}
-        <h2 style="margin:8px 0 0;font-size:19px">${esc(p.display_name)}</h2><div class="muted">@${esc(p.handle)}</div>
+        <h2 style="margin:8px 0 0;font-size:19px">${esc(p.display_name)}${badge(id)}</h2><div class="muted">@${esc(p.handle)}</div>
         <div class="body">${esc(p.bio)}</div>${linksHtml(p)}
         <div class="row" style="justify-content:center;gap:22px"><button data-act="list" data-id="${esc(id)}" data-list="following"><b>${follows.length}</b> Following</button><button data-act="list" data-id="${esc(id)}" data-list="followers"><b>${followers.length}</b> Followers</button></div>
       </div>${content}`);
@@ -544,6 +556,7 @@
     if (a === "mine") return openProfile(me.id);
     if (a === "edit") return openEditor();
     if (a === "camera") return window.NCTOStories.openCamera();
+    if (a === "verify") return window.NCTOVerify.open();
     if (a === "status") { openEditor(); return q("#sxModal [name=status_text]").focus(); }
     let res;
     if (a === "like") res = el.dataset.on ? await sb.from("post_likes").delete().eq("post_id", id).eq("user_id", me.id) : await sb.from("post_likes").insert({ post_id: id, user_id: me.id });
@@ -597,10 +610,11 @@
     q("#sxBack").addEventListener("click", () => goHome(filter));
     window.NCTOExtras.init({
       sb: () => sb, me: () => me, esc, toast, fail, avatar, profilesById, closeModal, show, goHome, compose, page, requireProfile,
-      themes: THEMES, themeOf, following: () => [...following], applyWallet: app.applyWallet, nctoPrice: app.nctoPrice,
+      themes: THEMES, themeOf, badge, following: () => [...following], applyWallet: app.applyWallet, nctoPrice: app.nctoPrice,
     });
-    window.NCTOStories.init({ sb: () => sb, me: () => me, esc, toast, fail, avatar, profilesById, requireProfile, uploadMedia, goHome, following: () => [...following] });
-    window.NCTOReels.init({ sb: () => sb, me: () => me, esc, toast, fail, ago, avatar, profilesById, requireProfile, openProfile, following: () => [...following] });
+    window.NCTOStories.init({ sb: () => sb, me: () => me, esc, toast, fail, badge, avatar, profilesById, requireProfile, uploadMedia, goHome, following: () => [...following] });
+    window.NCTOReels.init({ sb: () => sb, me: () => me, esc, toast, fail, ago, badge, avatar, profilesById, requireProfile, openProfile, following: () => [...following] });
+    window.NCTOVerify.init({ sb: () => sb, me: () => me, esc, toast, fail, profilesById, requireProfile, showModal, badgeIcon });
     // The old sandbox profile tools don't apply once real accounts are on.
     ["#savedAccountsSection", "#authTabCreate", "#createAccountForm", "#recoverAccountForm"].forEach((s) => {
       const el = q(s); (s === "#authTabCreate" ? el.parentElement : el).style.display = "none";

@@ -71,7 +71,7 @@
           <button data-r="comments" aria-label="Comments">${svg(ICON.comment)}<span>${(comments.data || []).filter((x) => x.post_id === p.id).length}</span></button>
           <button data-r="share" aria-label="Share">${svg(ICON.share)}<span>Share</span></button>
         </div>
-        <div class="info"><b>@${s.esc(a.handle)}</b><div>${s.esc(p.body)}</div></div></section>`;
+        <div class="info"><b>@${s.esc(a.handle)}${s.badge(p.author_id)}</b><div>${s.esc(p.body)}</div></div></section>`;
     }).join("");
     box.scrollTop = 0;
     observer?.disconnect();
@@ -102,7 +102,7 @@
     const sheet = q("#sxSheet");
     sheet.style.display = "block";
     sheet.innerHTML = `<div class="row between"><b>${data.length} comments</b><button class="ghost" data-r="closesheet">✕</button></div>
-      ${data.map((c) => `<div style="margin-top:10px"><b>${s.esc(people.get(c.author_id)?.display_name || "Member")}</b> <span class="muted">${s.ago(c.created_at)}</span><div style="overflow-wrap:anywhere">${s.esc(c.body)}</div></div>`).join("") || `<div class="muted" style="margin-top:10px">Be the first to comment.</div>`}
+      ${data.map((c) => `<div style="margin-top:10px"><b>${s.esc(people.get(c.author_id)?.display_name || "Member")}${s.badge(c.author_id)}</b> <span class="muted">${s.ago(c.created_at)}</span><div style="overflow-wrap:anywhere">${s.esc(c.body)}</div></div>`).join("") || `<div class="muted" style="margin-top:10px">Be the first to comment.</div>`}
       <form class="row" data-rform="comment" data-id="${s.esc(id)}" style="margin-top:12px"><input name="body" maxlength="300" placeholder="Add a comment…" required><button class="btn">Post</button></form>`;
   }
 
@@ -120,7 +120,7 @@
     const list = q("#sxShareList");
     if (list && !list.dataset.searched) list.innerHTML = rows(ids.map((x) => people.get(x)).filter(Boolean), id) || `<div class="muted" style="margin-top:10px">Search for someone to send this to.</div>`;
   }
-  const rows = (people, post) => people.map((p) => `<div class="row between card"><span class="row">${s.avatar(p)}<span><b>${s.esc(p.display_name)}</b><br><span class="muted">@${s.esc(p.handle)}</span></span></span><button class="btn" data-r="send" data-id="${s.esc(p.id)}" data-post="${s.esc(post)}">Send</button></div>`).join("");
+  const rows = (people, post) => people.map((p) => `<div class="row between card"><span class="row">${s.avatar(p)}<span><b>${s.esc(p.display_name)}</b>${s.badge(p.id)}<br><span class="muted">@${s.esc(p.handle)}</span></span></span><button class="btn" data-r="send" data-id="${s.esc(p.id)}" data-post="${s.esc(post)}">Send</button></div>`).join("");
 
   /* ---------- Search ---------- */
   async function findUsers(text) {
@@ -145,7 +145,7 @@
       target.dataset.searched = "1";
       target.innerHTML = rows((people || []).filter((p) => p.id !== s.me()?.id), input.dataset.post) || (people ? `<div class="muted" style="margin-top:10px">No user found.</div>` : "");
     } else {
-      target.innerHTML = !people ? "" : people.map((p) => `<button class="row card" data-act="profile" data-id="${s.esc(p.id)}">${s.avatar(p)}<span style="text-align:left"><b>${s.esc(p.display_name)}</b><br><span class="muted">@${s.esc(p.handle)}</span></span></button>`).join("") || `<div class="card muted">No user found.</div>`;
+      target.innerHTML = !people ? "" : people.map((p) => `<button class="row card" data-act="profile" data-id="${s.esc(p.id)}">${s.avatar(p)}<span style="text-align:left"><b>${s.esc(p.display_name)}</b>${s.badge(p.id)}<br><span class="muted">@${s.esc(p.handle)}</span></span></button>`).join("") || `<div class="card muted">No user found.</div>`;
     }
   }
 
