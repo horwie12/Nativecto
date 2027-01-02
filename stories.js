@@ -49,6 +49,8 @@
       const latest = g.items[g.items.length - 1];
       return `<button data-story="${i}"><span class="ring ${g.items.length ? "live" : ""}">${s.avatar(g.person)}${mine ? `<span class="plus" data-story-add="1">+</span>` : ""}</span>${mine ? "Your story" : s.esc(g.person.display_name)}${s.badge(g.id)}${latest ? `<br><span class="muted">${age(latest.created_at)}</span>` : ""}</button>`;
     }).join("");
+    // A clear second tile for adding more once you already have a story.
+    if (groups[0].items.length) tray.firstElementChild.insertAdjacentHTML("afterend", `<button data-story-add="1"><span class="ring" style="border:2px dashed #22d3ee;background:none;font-size:28px;color:#22d3ee">+</span>Add more</button>`);
   }
 
   // How long a story has been up.
@@ -78,6 +80,7 @@
         <div class="row between"><span class="row">${s.avatar(group.person)}<b>${s.esc(group.person.display_name)}${s.badge(group.id)}</b><span style="opacity:.75;font-size:12px">${age(item.created_at)}</span></span>
         <span class="row">${mine ? `<button class="ghost" data-v="delete">Delete</button>` : ""}<button class="ghost" data-v="close" aria-label="Close">✕</button></span></div></div>
       <div class="stage">${video ? `<video playsinline autoplay src="${url(item.media_url)}"></video>` : `<img alt="" src="${url(item.media_url)}">`}</div>
+      ${mine ? `<button class="btn" data-story-add="1" style="position:absolute;z-index:2;left:50%;transform:translateX(-50%);bottom:calc(20px + env(safe-area-inset-bottom));white-space:nowrap">+ Add to story</button>` : ""}
       <button class="tap" data-v="prev" style="left:0" aria-label="Previous"></button><button class="tap" data-v="next" style="right:0;width:60%" aria-label="Next"></button>`;
     box.dataset.g = g; box.dataset.i = i;
     const bar = box.querySelectorAll(".bars b")[i];
@@ -223,7 +226,9 @@
     for (let i = 0; i < total; i++) {
       // Discarding while uploading stops the rest.
       if (captured !== item) break;
-      const media = await s.uploadMedia(item.files[i], false, ` ${i + 1} of ${total}`);
+      let media = null;
+      try { media = await s.uploadMedia(item.files[i], false, ` ${i + 1} of ${total}`); }
+      catch (e) { console.error(e); s.toast(`Not posted. ${e.message || e}`); }
       const res = media && (await s.sb().from("stories").insert({ author_id: s.me().id, ...media }));
       if (media && !s.fail(res.error)) added++;
       else failed.push(i);
@@ -245,7 +250,9 @@
     if (item.files) return publishMany();
     item.busy = true;
     const caption = q("#sxCam [name=caption]").value.trim();
-    const media = await s.uploadMedia(item.file, item.recorded);
+    let media = null;
+    try { media = await s.uploadMedia(item.file, item.recorded); }
+    catch (e) { console.error(e); s.toast(`Not posted. ${e.message || e}`); }
     if (!media) { item.busy = false; return; }
     const me = s.me().id;
     const res = target === "story"
