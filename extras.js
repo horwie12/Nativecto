@@ -1,4 +1,4 @@
-/* NativeCTO extras: bottom bar, practice-coin wallet, end-to-end encrypted chat. */
+/* $Native extras: bottom bar, practice-coin wallet, end-to-end encrypted chat. */
 (function () {
   "use strict";
   const COINS = { btc: ["Bitcoin", "bitcoin", "#f7931a"], eth: ["Ethereum", "ethereum", "#8c8cf7"], sol: ["Solana", "solana", "#14f195"], bnb: ["BNB", "binancecoin", "#f3ba2f"], doge: ["Dogecoin", "dogecoin", "#c2a633"] };
@@ -28,16 +28,16 @@
   #sxNav button{position:relative}#sxNav .badge{position:absolute;top:0;left:54%}
   #sxPop{position:fixed;left:50%;transform:translateX(-50%);top:calc(12px + env(safe-area-inset-top));z-index:60;width:min(520px,92vw);display:none;text-align:left;padding:12px 16px!important;border-radius:20px;background:rgba(30,41,59,.92)!important;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid rgba(255,255,255,.2)!important;box-shadow:0 12px 40px rgba(0,0,0,.6);animation:sxDrop .35s ease}
   @keyframes sxDrop{from{transform:translate(-50%,-140%)}}
-  .sx .coin{width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:11px;color:#020617}`;
+  .sx .coin{width:34px;height:34px;border-radius:50%;flex:none}`;
 
   const icon = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
   const NAV = [
     ["home", "Home", '<path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h13V10"/>'],
     ["reels", "Reels", '<rect x="3" y="3" width="18" height="18" rx="5"/><path d="m10 9 5 3-5 3Z"/>'],
-    ["explore", "Explore", '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>'],
     ["post", "Post", '<rect x="3.5" y="3.5" width="17" height="17" rx="5"/><path d="M12 8v8M8 12h8"/>'],
     ["wallet", "Crypto", '<rect x="3" y="6" width="18" height="13" rx="3"/><path d="M16 12.5h2M6 6l10-2.5V6"/>'],
     ["chat", "Chat", '<path d="M21 11.5a8.5 8 0 0 1-12.5 7L3 20l1.6-4.6A8 8 0 1 1 21 11.5Z"/>'],
+    ["profile", "Profile", '<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/>'],
   ];
 
   function select(tab) { document.querySelectorAll("#sxNav button").forEach((b) => b.classList.toggle("sel", b.dataset.nav === tab)); }
@@ -68,7 +68,8 @@
     stopChat(); s.closeModal();
     window.NCTOReels.close();
     if (tab === "reels") { select(tab); s.show("home"); return window.NCTOReels.show(); }
-    if (tab === "home" || tab === "explore") { select(tab); return s.goHome(tab === "home" ? "mine" : "all"); }
+    if (tab === "home") { select(tab); return s.goHome(); }
+    if (tab === "profile") { select(tab); return s.goProfile(); }
     if (tab === "post") { select("home"); return s.compose(); }
     if (!s.requireProfile()) return;
     select(tab);
@@ -88,6 +89,7 @@
   }
 
   const page = (html) => { s.page(html); };
+  const coinIcon = (k) => (k === "ncto" ? `<img src="coins/native.png" alt="" width="18" height="18" style="border-radius:50%">` : k === "usdt" || Object.hasOwn(COINS, k) ? `<img src="coins/${k}.svg" alt="" width="18" height="18">` : "");
 
   async function openWallet() {
     page(`<div class="card muted">Loading your wallet…</div>`);
@@ -103,13 +105,13 @@
     const held = Object.fromEntries((h.data || []).map((x) => [x.coin, Number(x.amount)]));
     const people = await s.profilesById((t.data || []).flatMap((x) => [x.sender_id, x.recipient_id]));
     const total = Number(w.data.usdt) + Number(w.data.ncto) * s.nctoPrice() + Object.keys(COINS).reduce((a, k) => a + (held[k] || 0) * (prices[k] || 0), 0);
-    const row = (code, name, color, amount, price) => `<div class="row between" style="margin-top:10px"><div class="row"><span class="coin" style="background:${color}">${code}</span><span><b>${name}</b><br><span class="muted">${price ? "$" + num(price, 4) : "price unavailable"}</span></span></div><div style="text-align:right"><b>${num(amount)}</b><br><span class="muted">${price ? "$" + num(amount * price, 2) : ""}</span></div></div>`;
+    const row = (code, name, logo, amount, price) => `<div class="row between" style="margin-top:10px"><div class="row"><img class="coin" src="${logo}" alt="${code}"><span><b>${name}</b><br><span class="muted">${price ? "$" + num(price, 4) : "price unavailable"}</span></span></div><div style="text-align:right"><b>${num(amount)}</b><br><span class="muted">${price ? "$" + num(amount * price, 2) : ""}</span></div></div>`;
     const options = (list) => list.map(([k, n]) => `<option value="${k}">${n}</option>`).join("");
     const others = Object.entries(COINS).map(([k, c]) => [k, c[0]]);
     page(`<div class="card" style="text-align:center"><div class="muted">Practice balance (not real money)</div><div style="font-size:32px;font-weight:700">$${num(total, 2)}</div></div>
-      <div class="card">${row("USDT", "Tether", "#26a17b", w.data.usdt, 1)}${row("NCTO", "NativeCTO", "#34d399", w.data.ncto, s.nctoPrice())}
-        ${Object.entries(COINS).map(([k, c]) => row(k.toUpperCase(), c[0], c[2], held[k] || 0, prices[k])).join("")}
-        <button class="ghost" data-x="terminal" style="width:100%;margin-top:14px">Open NCTO trading terminal</button></div>
+      <div class="card">${row("USDT", "Tether", "coins/usdt.svg", w.data.usdt, 1)}${row("$Native", "Native", "coins/native.png", w.data.ncto, s.nctoPrice())}
+        ${Object.entries(COINS).map(([k, c]) => row(k.toUpperCase(), c[0], `coins/${k}.svg`, held[k] || 0, prices[k])).join("")}
+        <button class="ghost" data-x="terminal" style="width:100%;margin-top:14px">Open $Native trading terminal</button></div>
       <form class="card" data-xform="trade"><b>Buy or sell coins</b>
         <select name="coin" style="margin-top:8px">${options(others)}</select>
         <input name="usd" inputmode="decimal" placeholder="Amount in USDT" required style="margin-top:8px">
@@ -117,12 +119,12 @@
       <form class="card" data-xform="send"><b>Send coins</b>
         <div class="muted" style="margin-top:4px">These are practice coins with no cash value. Never pay money for them.</div>
         <input name="email" type="email" placeholder="Their sign-up email" required style="margin-top:8px">
-        <select name="coin" style="margin-top:8px">${options([["usdt", "USDT"], ["ncto", "NCTO"], ...others])}</select>
+        <select name="coin" style="margin-top:8px">${options([["usdt", "USDT"], ["ncto", "$Native"], ...others])}</select>
         <input name="amount" inputmode="decimal" placeholder="How many coins" required style="margin-top:8px">
         <button class="btn" style="width:100%;margin-top:8px">Send</button></form>
       <div class="card"><b>History</b>${(t.data || []).map((x) => {
         const out = x.sender_id === s.me().id, other = people.get(out ? x.recipient_id : x.sender_id);
-        return `<div class="row between" style="margin-top:8px"><span>${out ? "Sent to" : "From"} @${s.esc(other?.handle || "member")}${s.badge(other?.id)}</span><b style="color:${out ? "#fb7185" : "#34d399"}">${out ? "−" : "+"}${num(x.amount, 8)} ${s.esc(x.coin.toUpperCase())}</b></div>`;
+        return `<div class="row between" style="margin-top:8px"><span>${out ? "Sent to" : "From"} @${s.esc(other?.handle || "member")}${s.badge(other?.id)}</span><b class="row" style="color:${out ? "#fb7185" : "#34d399"}">${out ? "−" : "+"}${num(x.amount, 8)} ${x.coin === "ncto" ? "$Native" : s.esc(x.coin.toUpperCase())} ${coinIcon(x.coin)}</b></div>`;
       }).join("") || `<div class="muted">Nothing yet.</div>`}</div>`);
   }
 
@@ -141,7 +143,7 @@
     } else {
       const amount = Number(form.amount.value), email = form.email.value.trim();
       if (!(amount > 0)) return s.toast("Enter an amount");
-      if (!confirm(`Send ${amount} ${coin.toUpperCase()} to ${email}?`)) return;
+      if (!confirm(`Send ${amount} ${coin === "ncto" ? "$Native" : coin.toUpperCase()} to ${email}?`)) return;
       busy = true;
       res = await sb.rpc("send_coins", { p_email: email, p_coin: coin, p_amount: amount });
       if (!res.error && res.data !== "ok") res = { error: { message: res.data || "Not sent" } };
