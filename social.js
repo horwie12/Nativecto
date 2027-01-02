@@ -6,7 +6,8 @@
 
   const q = (s, el = document) => el.querySelector(s);
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const toast = (m, t) => app.showToast(m, t);
+  let lastMessage = "";
+  const toast = (m, t) => { lastMessage = m; app.showToast(m, t); };
   const ago = (d) => {
     const s = Math.max(0, (Date.now() - new Date(d)) / 1000);
     return s < 60 ? "now" : s < 3600 ? `${Math.floor(s / 60)}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d`;
@@ -58,6 +59,9 @@
   .sx .swatches input{position:absolute;opacity:0;width:1px}
   .sx .swatches span{display:block;width:38px;height:38px;border-radius:50%;border:3px solid transparent;margin:0 auto 3px}
   .sx .swatches input:checked+span{border-color:#fff}
+  #toast{z-index:90!important;white-space:normal!important;width:max-content;max-width:88vw;text-align:center}
+  .sx .btn:disabled{opacity:.45}
+  .sx .sx-error{margin-top:10px;padding:10px 12px;border-radius:12px;background:rgba(244,63,94,.16);border:1px solid #fb7185;color:#fecdd3;font-size:13px;overflow-wrap:anywhere}
   #sxUpload{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(96px + env(safe-area-inset-bottom));z-index:75;width:min(520px,92vw);box-sizing:border-box;padding:14px 16px;border-radius:20px;background:rgba(15,23,42,.96);border:1px solid rgba(255,255,255,.2);box-shadow:0 12px 40px rgba(0,0,0,.6)}
   #sxUpload .track{height:10px;border-radius:999px;background:rgba(255,255,255,.14);overflow:hidden;margin:10px 0 6px}
   #sxUpload .track div{height:100%;width:0;background:linear-gradient(90deg,#34d399,#22d3ee);transition:width .2s}
@@ -156,18 +160,25 @@
     ? `<video class="media" controls playsinline preload="metadata" src="${esc(p.media_url)}#t=0.1"></video>`
     : `<img class="media" loading="lazy" alt="" src="${esc(p.media_url)}">`;
 
+  // iPhones may never report a video's details, so give up after a few seconds (NaN = unknown).
   function videoSeconds(file) {
     return new Promise((ok) => {
       const v = document.createElement("video"), url = URL.createObjectURL(file);
-      const done = (n) => { URL.revokeObjectURL(url); ok(n); };
-      v.preload = "metadata"; v.onloadedmetadata = () => done(v.duration); v.onerror = () => done(NaN); v.src = url;
+      let timer = null;
+      const done = (n) => { clearTimeout(timer); v.onloadedmetadata = v.onerror = null; v.removeAttribute("src"); URL.revokeObjectURL(url); ok(n); };
+      v.preload = "metadata"; v.muted = true; v.playsInline = true;
+      v.onloadedmetadata = () => done(v.duration); v.onerror = () => done(NaN);
+      timer = setTimeout(() => done(NaN), 6000);
+      v.src = url; v.load();
     });
   }
   async function smallerPhoto(file) {
     const img = await createImageBitmap(file), k = Math.min(1, 1600 / Math.max(img.width, img.height)), c = document.createElement("canvas");
     c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
     c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-    return new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.85));
+    const blob = await new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.85));
+    if (!blob) throw new Error("Photo could not be prepared");
+    return blob;
   }
   // Upload card with a live percentage. supabase-js reports no progress, so the file is sent with XMLHttpRequest.
   let activeUpload = null;
@@ -221,8 +232,8 @@
     let blob = file, type = "image", ext = "jpg";
     if (file.type.startsWith("video/")) {
       const seconds = recorded ? 0 : await videoSeconds(file);
-      if (!(seconds <= 30.5)) { toast(seconds > 30.5 ? "Videos can be 30 seconds at most" : "That video could not be read"); return null; }
-      if (file.size > 50 * 1024 * 1024) { toast("That video is over 50 MB"); return null; }
+      if (seconds > 30.5 && seconds !== Infinity) { toast("Videos can be 30 seconds at most"); return null; }
+      if (file.size > 50 * 1024 * 1024) { toast(`That video is ${Math.ceil(file.size / 1048576)} MB. The limit is 50 MB: trim it or record with the camera here.`); return null; }
       type = "video";
       ext = file.type === "video/quicktime" ? "mov" : file.type === "video/webm" ? "webm" : "mp4";
     } else {
@@ -585,14 +596,27 @@
     const file = kind === "post" ? form.media.files[0] : null;
     if (!body && !file) return;
     const button = form.querySelector(".btn");
+    const problem = (text) => {
+      form.querySelector(".sx-error")?.remove();
+      if (text) form.insertAdjacentHTML("beforeend", `<div class="sx-error" role="alert">${esc(text)}</div>`);
+    };
     button.disabled = true;
-    const media = file ? await uploadMedia(file) : {};
-    if (!media) { button.disabled = false; return; }
-    const res = kind === "post"
-      ? await sb.from("posts").insert({ author_id: me.id, body, ...media })
-      : await sb.from("comments").insert({ post_id: form.dataset.id, author_id: me.id, body });
-    button.disabled = false;
-    if (fail(res.error)) return;
+    problem("");
+    lastMessage = "";
+    try {
+      const media = file ? await uploadMedia(file) : {};
+      if (!media) return problem(`Not posted. ${lastMessage}`);
+      const res = kind === "post"
+        ? await sb.from("posts").insert({ author_id: me.id, body, ...media })
+        : await sb.from("comments").insert({ post_id: form.dataset.id, author_id: me.id, body });
+      if (fail(res.error)) return problem(`Not posted. ${res.error.message}`);
+    } catch (e) {
+      console.error(e);
+      hideProgress();
+      return problem(`Not posted. ${e.message || e}`);
+    } finally {
+      button.disabled = false;
+    }
     form.reset();
     if (kind === "post") { form.style.display = "none"; q('[data-act="compose"]').style.display = ""; }
     refresh();
