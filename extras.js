@@ -143,7 +143,8 @@
       if (!(amount > 0)) return s.toast("Enter an amount");
       if (!confirm(`Send ${amount} ${coin.toUpperCase()} to ${email}?`)) return;
       busy = true;
-      res = await sb.rpc("send_coin", { p_email: email, p_coin: coin, p_amount: amount });
+      res = await sb.rpc("send_coins", { p_email: email, p_coin: coin, p_amount: amount });
+      if (!res.error && res.data !== "ok") res = { error: { message: res.data || "Not sent" } };
     }
     busy = false;
     if (s.fail(res.error)) return;
@@ -449,6 +450,8 @@
     q("#sxPop").style.display = "none";
     if (user) { watch = setInterval(check, 4000); setTimeout(check, 500); }
     if (!user || user.id !== myKeyOwner) myKey = null;
+    // Signed out: forget the unlocked chat key on this device.
+    if (!user) idb("readwrite", (st) => st.clear());
     q("#sxNav").style.display = user ? "flex" : "none";
     select("home");
   }
