@@ -1,9 +1,9 @@
-/* NativeCTO verification: paid requests, reviewed by the owner. */
+/* $Native verification: paid requests, reviewed by the owner. */
 (function () {
   "use strict";
   let s;
   const q = (x) => document.querySelector(x);
-  const codeFor = (id) => "NCTO-" + id.slice(0, 8).toUpperCase();
+  const codeFor = (id) => "NATIVE-" + id.slice(0, 8).toUpperCase();
   const https = (u) => { try { const x = new URL(u); return x.protocol === "https:" && !x.username ? x.href : ""; } catch (e) { return ""; } };
   const panel = (html) => s.showModal(`<div class="row between"><h2 style="margin:0;font-size:18px">Verification</h2><button class="ghost" data-act="close">Close</button></div>${html}`);
 

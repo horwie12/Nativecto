@@ -1,8 +1,8 @@
-/* NativeCTO social layer: profiles, public timeline, likes, comments, reshares, follows. */
+/* $Native social layer: profiles, public timeline, likes, comments, reshares, follows. */
 (function () {
   "use strict";
   let app, sb, me = null, myProfile = null, following = new Set();
-  let filter = "mine", viewing = null, openComments = new Set(), loadSeq = 0;
+  let filter = "all", screen = "home", viewing = null, openComments = new Set(), loadSeq = 0;
 
   const q = (s, el = document) => el.querySelector(s);
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -12,7 +12,7 @@
     const s = Math.max(0, (Date.now() - new Date(d)) / 1000);
     return s < 60 ? "now" : s < 3600 ? `${Math.floor(s / 60)}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d`;
   };
-  const fail = (error) => { if (error) { console.error(error); toast(/does not exist|schema cache/i.test(error.message) ? "Run the latest setup SQL file in Supabase first" : error.message); } return Boolean(error); };
+  const fail = (error) => { if (error) { console.error(error); toast(/does not exist|schema cache/i.test(error.message) ? "Run the latest setup SQL file in Supabase first" : error.message.replace(/NCTO(?![\w-])/g, () => "$Native")); } return Boolean(error); };
 
   const CSS = `
   .sx{font-family:'Space Grotesk',sans-serif;color:#e2e8f0;font-size:13px}
@@ -61,6 +61,8 @@
   .sx .swatches input:checked+span{border-color:#fff}
   #toast{z-index:90!important;white-space:normal!important;width:max-content;max-width:88vw;text-align:center}
   .sx .btn:disabled{opacity:.45}
+  .sx .sx-bell{position:relative;display:flex;align-items:center;min-height:32px}.sx .sx-bell svg{width:19px;height:19px}
+  .sx .sx-bell span:not(:empty){position:absolute;top:-6px;right:-4px;min-width:18px;border-radius:999px;background:#f43f5e;color:#fff;font-size:11px;font-weight:700;line-height:18px;text-align:center}
   .sx .sx-error{margin-top:10px;padding:10px 12px;border-radius:12px;background:rgba(244,63,94,.16);border:1px solid #fb7185;color:#fecdd3;font-size:13px;overflow-wrap:anywhere}
   #sxUpload{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(96px + env(safe-area-inset-bottom));z-index:75;width:min(520px,92vw);box-sizing:border-box;padding:14px 16px;border-radius:20px;background:rgba(15,23,42,.96);border:1px solid rgba(255,255,255,.2);box-shadow:0 12px 40px rgba(0,0,0,.6)}
   #sxUpload .track{height:10px;border-radius:999px;background:rgba(255,255,255,.14);overflow:hidden;margin:10px 0 6px}
@@ -318,15 +320,16 @@
   async function loadFeed() {
     const seq = ++loadSeq;
     if (!me) return;
-    const ids = filter === "mine" ? [me.id] : filter === "following" ? [me.id, ...following] : null;
+    const ids = screen === "profile" ? [me.id] : filter === "following" ? [me.id, ...following] : null;
     if (!q("#sxList")) return;
     const [html, ers] = await Promise.all([postsHtml(ids), sb.from("follows").select("follower_id").eq("following_id", me.id), loadBadges([me.id])]);
     if (seq !== loadSeq || !q("#sxList")) return;
     q("#sxList").innerHTML = html;
-    renderHead((ers.data || []).length);
+    if (screen === "profile") renderHead((ers.data || []).length);
   }
 
   function renderHead(followers) {
+    if (!q("#sxHead")) return;
     const acc = app.getAccount();
     const p = myProfile || { display_name: acc.displayName };
     q("#sxHead").style.cssText = "margin-top:10px;" + headStyle(p);
@@ -335,8 +338,7 @@
       <div class="muted">${myProfile ? "@" + esc(myProfile.handle) : "Profile not created yet"}</div>
       <div class="body" style="padding:0 14px">${esc(myProfile?.bio)}</div>${linksHtml(myProfile || {})}
       <div class="row" style="justify-content:center;gap:22px"><button data-act="list" data-id="${esc(me.id)}" data-list="following"><b>${following.size}</b> Following</button><button data-act="list" data-id="${esc(me.id)}" data-list="followers"><b>${followers}</b> Followers</button></div>
-      <div class="row" style="justify-content:center;margin-top:12px"><button class="ghost" data-act="edit">Edit profile</button><button class="wallet" data-act="wallet">👛 My crypto wallet</button></div>
-      <button class="ghost" data-act="verify" style="margin-top:10px">${badgeIcon} Verification</button>`;
+      <div class="row" style="justify-content:center;margin-top:12px"><button class="ghost" data-act="edit">Edit profile</button><button class="wallet" data-act="wallet">👛 My crypto wallet</button></div>`;
   }
 
   // "home" is the timeline (or the sign-in screen); "wallet" is the trading terminal.
@@ -345,14 +347,16 @@
     q("#sxBack").style.display = view === "wallet" ? "block" : "none";
   }
 
-  function goHome(which) {
-    filter = which; window.NCTOExtras.leave(); renderHome(); show("home");
+  function open(next) {
+    screen = next; window.NCTOExtras.leave(); renderHome(); show("home");
     q("#sxHome").scrollTop = 0;
     return loadFeed();
   }
+  function goHome(which) { if (which) filter = which; return open("home"); }
+  const goProfile = () => open("profile");
   function page(html) { loadSeq++; q("#sxHome .wrap").innerHTML = html; q("#sxHome").scrollTop = 0; }
   async function compose() {
-    await goHome("mine");
+    await goHome();
     const button = q('[data-act="compose"]');
     if (button) act(button);
   }
@@ -360,25 +364,43 @@
   function renderHome() {
     const home = q("#sxHome .wrap");
     if (!me) {
-      home.innerHTML = `<div class="login"><div class="brand" style="font-size:34px">NativeCTO</div><div class="muted">Sign in or create your account</div>
+      home.innerHTML = `<div class="login"><img src="assets/native-logo.jpg" alt="" style="width:120px;height:120px;border-radius:50%;border:3px solid #fbbf24"><br><div class="brand" style="font-size:34px">$Native</div><div class="muted">Sign in or create your account</div>
         <div class="card"><button class="ghost" data-act="oauth" data-id="btnOAuthGoogle">Continue with Google</button><button class="ghost" data-act="oauth" data-id="btnOAuthApple">Continue with Apple / iPhone ID</button>
         <form data-form="email"><input name="email" type="email" placeholder="you@example.com" required><button class="btn" style="width:100%;margin-top:8px">Email me a sign-in link</button></form>
         <div class="muted">Open the email on this device and tap the link.</div></div></div>`;
       return;
     }
-    home.innerHTML = `<div class="top"><span class="brand">NativeCTO</span><div class="row"><button class="ghost" data-act="refresh" aria-label="Refresh">↻</button><button class="ghost" data-act="signout">Sign out</button></div></div>
-      <div class="search"><input data-find="users" type="search" placeholder="🔍 Search people" autocapitalize="off" autocomplete="off" aria-label="Search people"></div><div id="sxResults"></div>
-      <div class="head" id="sxHead" style="margin-top:10px"></div>
-      <div class="tray" id="sxStories" style="margin-top:12px;padding-bottom:0"></div>
-      <div class="card"><button class="composer" data-act="compose">What's on your mind?</button>
+    const mine = screen === "profile";
+    const bell = `<button class="ghost sx-bell" data-act="notices" aria-label="Notifications">${svg('<path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15Z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>')}<span></span></button>`;
+    const gear = `<button class="ghost" data-act="settings" aria-label="Settings">⚙️ Settings</button>`;
+    const composer = `<div class="card"><button class="composer" data-act="compose">What's on your mind?</button>
         <form data-form="post" id="sxComposer" style="display:none"><textarea name="body" rows="4" maxlength="500" placeholder="What's on your mind?"></textarea>
           <button type="button" class="ghost" data-act="camera" style="display:block;width:100%;margin-top:8px">🎥 Record with camera</button>
           <label class="ghost" style="display:block;margin-top:8px">📷 Photo or 🎬 video (30s max)<input type="file" name="media" accept="image/*,video/*"></label>
-          <div class="row between" style="margin-top:8px"><span class="muted">Everyone can see this</span><button class="btn">Post</button></div></form></div>
-      <div class="row tabs" style="margin-top:14px">${[["mine", "My timeline"], ["following", "Following"], ["all", "Everyone"]].map(([k, t]) => `<button data-act="filter" data-id="${k}" class="${filter === k ? "sel" : ""}">${t}</button>`).join("")}</div>
-      <div id="sxList"></div>`;
-    renderHead(0);
-    window.NCTOStories.render();
+          <div class="row between" style="margin-top:8px"><span class="muted">Everyone can see this</span><button class="btn">Post</button></div></form></div>`;
+    home.innerHTML = mine
+      ? `<div class="top"><span class="brand">My profile</span><div class="row">${bell}${gear}</div></div>
+        <div class="head" id="sxHead"></div>
+        <div style="margin:16px 4px 0;font-weight:700">My posts</div><div id="sxList"></div>`
+      : `<div class="top"><span class="row"><img src="coins/native.png" alt="" style="width:30px;height:30px;border-radius:50%"><span class="brand">$Native</span></span><div class="row">${bell}<button class="ghost" data-act="refresh" aria-label="Refresh">↻</button></div></div>
+        <div class="search"><input data-find="users" type="search" placeholder="🔍 Search people" autocapitalize="off" autocomplete="off" aria-label="Search people"></div><div id="sxResults"></div>
+        <div class="tray" id="sxStories" style="margin-top:12px;padding-bottom:0"></div>
+        ${composer}
+        <div class="row tabs" style="margin-top:14px">${[["all", "Everyone"], ["following", "Following"]].map(([k, t]) => `<button data-act="filter" data-id="${k}" class="${filter === k ? "sel" : ""}">${t}</button>`).join("")}</div>
+        <div id="sxList"></div>`;
+    window.NCTONotify.paint();
+    if (mine) renderHead(0);
+    else window.NCTOStories.render();
+  }
+
+  function openSettings() {
+    viewing = null;
+    const item = (act, icon, title, note) => `<button class="row card" style="width:100%;text-align:left" data-act="${act}"><span style="font-size:20px">${icon}</span><span><b>${title}</b><br><span class="muted">${note}</span></span></button>`;
+    showModal(`<div class="row between"><h2 style="margin:0;font-size:18px">Settings</h2><button class="ghost" data-act="close">Close</button></div>
+      ${item("edit", "✏️", "Edit profile", "Name, pictures, bio and links")}
+      ${item("notify", "🔔", "Notifications", window.NCTONotify.status())}
+      ${item("verify", badgeIcon, "Verification", "Get the blue badge")}
+      ${item("signout", "🚪", "Sign out", "On this device")}`);
   }
 
   async function loadFollowing() {
@@ -514,11 +536,12 @@
 
   async function setUser(user) {
     if ((user?.id || null) === (me?.id || null) && user) return;
-    me = user || null; myProfile = null; filter = "mine"; closeModal();
+    me = user || null; myProfile = null; filter = "all"; screen = "home"; closeModal();
     q("#btnCloseAccountModal").click();
     window.NCTOExtras.userChanged(me);
     window.NCTOStories.userChanged();
     window.NCTOReels.close();
+    window.NCTONotify.userChanged(me);
     renderHome(); show("home");
     if (me) {
       app.useUser(me);
@@ -532,6 +555,7 @@
     await loadFeed();
     window.NCTOStories.render();
     app.ready();
+    if (me) window.NCTONotify.openFromLink(location.search);
     openShared();
   }
 
@@ -543,16 +567,19 @@
   async function act(el) {
     const { act: a, id } = el.dataset;
     if (a === "close") return closeModal();
-    if (a === "home") return goHome(filter);
+    if (a === "home") return goHome();
     if (a === "wallet") return window.NCTOExtras.openWallet();
     if (a === "message") return window.NCTOExtras.openThread(id);
     if (a === "link") {
       const url = `${location.origin}${location.pathname}?post=${id}`;
-      if (navigator.share) return navigator.share({ title: "NativeCTO", url }).catch(() => {});
+      if (navigator.share) return navigator.share({ title: "$Native", url }).catch(() => {});
       return navigator.clipboard.writeText(url).then(() => toast("Link copied"));
     }
     if (a === "oauth") return q("#" + el.dataset.id).click();
-    if (a === "signout") return q("#btnSignOutAccount").click();
+    if (a === "signout") { closeModal(); return q("#btnSignOutAccount").click(); }
+    if (a === "settings") return openSettings();
+    if (a === "notices") return window.NCTONotify.open();
+    if (a === "notify") return window.NCTONotify.enable().then(openSettings);
     if (a === "compose") { if (!requireProfile()) return; el.style.display = "none"; q("#sxComposer").style.display = "block"; return q("#sxComposer textarea").focus(); }
     if (a === "profile") return openProfile(id);
     if (a === "list") return openProfile(id, el.dataset.list);
@@ -631,14 +658,17 @@
     panel.classList.add("sx");
     panel.innerHTML = `<button class="btn" data-act="home" style="width:100%">Open my timeline</button>`;
     document.body.insertAdjacentHTML("beforeend", `<div id="sxHome" class="sx"><div class="wrap"></div></div><button id="sxBack" class="sx">← My timeline</button><div id="sxModal" class="sx sx-modal" role="dialog" aria-modal="true"><div></div></div>`);
-    q("#sxBack").addEventListener("click", () => goHome(filter));
+    q("#sxBack").addEventListener("click", () => goHome());
     window.NCTOExtras.init({
-      sb: () => sb, me: () => me, esc, toast, fail, avatar, profilesById, closeModal, show, goHome, compose, page, requireProfile,
+      sb: () => sb, me: () => me, esc, toast, fail, avatar, profilesById, closeModal, show, goHome, compose, page, requireProfile, goProfile,
       themes: THEMES, themeOf, badge, following: () => [...following], applyWallet: app.applyWallet, nctoPrice: app.nctoPrice,
     });
     window.NCTOStories.init({ sb: () => sb, me: () => me, esc, toast, fail, badge, avatar, profilesById, requireProfile, uploadMedia, goHome, following: () => [...following] });
     window.NCTOReels.init({ sb: () => sb, me: () => me, esc, toast, fail, ago, badge, avatar, profilesById, requireProfile, openProfile, following: () => [...following] });
     window.NCTOVerify.init({ sb: () => sb, me: () => me, esc, toast, fail, profilesById, requireProfile, showModal, badgeIcon });
+    window.NCTONotify.init({ sb: () => sb, me: () => me, esc, toast, ago, badge, avatar, profilesById, showModal, closeModal,
+      openChat: (id) => window.NCTOExtras.openThread(id), openStory: (id) => { goHome(); return window.NCTOStories.viewAuthor(id); },
+      openPost: async (id) => { const html = await postsHtml(null, id); openComments.add(id); showModal(`<button class="ghost" data-act="close">Close</button>${html}`); } });
     // The old sandbox profile tools don't apply once real accounts are on.
     ["#savedAccountsSection", "#authTabCreate", "#createAccountForm", "#recoverAccountForm"].forEach((s) => {
       const el = q(s); (s === "#authTabCreate" ? el.parentElement : el).style.display = "none";
@@ -647,7 +677,7 @@
       root.addEventListener("click", (e) => { const el = e.target.closest("[data-act]"); if (el) act(el); else if (e.target.id === "sxModal") closeModal(); });
       root.addEventListener("submit", (e) => { if (!e.target.dataset.form) return; e.preventDefault(); submit(e.target); });
     });
-    q('[data-tab="timeline"]').addEventListener("click", () => goHome(filter));
+    q('[data-tab="timeline"]').addEventListener("click", () => goHome());
     // The old device-only chat and the reset button don't apply to real accounts.
     q('[data-tab="chat"]').style.display = "none";
     q("#btnResetWallet").style.display = "none";

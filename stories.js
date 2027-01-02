@@ -1,4 +1,4 @@
-/* NativeCTO stories and in-site camera. */
+/* $Native stories and in-site camera. */
 (function () {
   "use strict";
   let s, groups = [], stream = null, recorder = null, facing = "user", captured = null, ticker = null, viewTimer = null, previewUrl = null, session = 0, thumbs = [];
@@ -11,7 +11,7 @@
   .sx .ring{position:relative;display:flex;width:66px;height:66px;margin:0 auto 4px;border-radius:50%;padding:3px;box-sizing:border-box;align-items:center;justify-content:center;background:rgba(255,255,255,.14)}
   .sx .ring.live{background:conic-gradient(#22d3ee,#a78bfa,#fb7185,#fbbf24,#22d3ee)}
   .sx .ring .av{width:58px;height:58px;border:3px solid #050608;box-sizing:border-box}
-  .sx .plus{position:absolute;right:-1px;bottom:-1px;width:22px;height:22px;border-radius:50%;background:#22d3ee;color:#020617;font-weight:700;font-size:16px;line-height:22px;border:2px solid #050608}
+  .sx .plus{position:absolute;right:-4px;bottom:-4px;width:26px;height:26px;border-radius:50%;background:#22d3ee;color:#020617;font-weight:700;font-size:19px;line-height:23px;border:2px solid #050608}
   #sxStory,#sxCam{position:fixed;inset:0;z-index:70;background:#000;display:none;flex-direction:column}
   #sxStory .stage,#sxCam .stage{position:relative;flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
   #sxStory .stage img,#sxStory .stage video,#sxCam .stage img,#sxCam .stage video{width:100%;height:100%;object-fit:contain}
@@ -49,8 +49,14 @@
       const latest = g.items[g.items.length - 1];
       return `<button data-story="${i}"><span class="ring ${g.items.length ? "live" : ""}">${s.avatar(g.person)}${mine ? `<span class="plus" data-story-add="1">+</span>` : ""}</span>${mine ? "Your story" : s.esc(g.person.display_name)}${s.badge(g.id)}${latest ? `<br><span class="muted">${age(latest.created_at)}</span>` : ""}</button>`;
     }).join("");
-    // A clear second tile for adding more once you already have a story.
-    if (groups[0].items.length) tray.firstElementChild.insertAdjacentHTML("afterend", `<button data-story-add="1"><span class="ring" style="border:2px dashed #22d3ee;background:none;font-size:28px;color:#22d3ee">+</span>Add more</button>`);
+  }
+
+  // Opens someone's story, e.g. from a notification.
+  async function viewAuthor(id) {
+    await render();
+    const g = groups.findIndex((x) => x.id === id && x.items.length);
+    if (g < 0) return s.toast("That story is no longer available");
+    view(g, 0);
   }
 
   // How long a story has been up.
@@ -235,8 +241,8 @@
     }
     item.busy = false;
     if (added) s.toast(`Added ${added} of ${total} to your story`, "buy");
-    if (captured !== item) return s.goHome("mine");
-    if (!failed.length) { closeCamera(); return s.goHome("mine"); }
+    if (captured !== item) return s.goHome();
+    if (!failed.length) { closeCamera(); return s.goHome(); }
     // Keep only what didn't upload, so trying again can't post anything twice.
     thumbs = thumbs.filter((_, i) => failed.includes(i));
     item.files = item.files.filter((_, i) => failed.includes(i));
@@ -262,7 +268,7 @@
     if (s.fail(res.error)) return;
     closeCamera();
     s.toast(target === "story" ? "Added to your story" : "Posted", "buy");
-    s.goHome("mine");
+    s.goHome();
   }
 
   function init(api) {
@@ -302,5 +308,5 @@
 
   function userChanged() { closeViewer(); closeCamera(); }
 
-  window.NCTOStories = { init, render, openCamera, userChanged };
+  window.NCTOStories = { init, render, openCamera, userChanged, viewAuthor };
 })();

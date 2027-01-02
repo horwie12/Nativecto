@@ -1,4 +1,4 @@
-/* NativeCTO reels (full-screen video feed) and user search. */
+/* $Native reels (full-screen video feed) and user search. */
 (function () {
   "use strict";
   let s, observer = null, muted = true, open = 0, searchTimer = null, searchSeq = 0;
@@ -106,7 +106,7 @@
       <form class="row" data-rform="comment" data-id="${s.esc(id)}" style="margin-top:12px"><input name="body" maxlength="300" placeholder="Add a comment…" required><button class="btn">Post</button></form>`;
   }
 
-  /* ---------- Share inside NativeCTO ---------- */
+  /* ---------- Share inside $Native ---------- */
   async function share(id) {
     if (!s.requireProfile()) return;
     const ids = [...s.following()];
@@ -115,7 +115,7 @@
     sheet.innerHTML = `<div class="row between"><b>Send to</b><button class="ghost" data-r="closesheet">✕</button></div>
       <input data-find="share" data-post="${s.esc(id)}" placeholder="Search a name or @handle" autocapitalize="off" style="margin-top:10px">
       <div id="sxShareList"></div>
-      <button class="ghost" data-r="outside" data-id="${s.esc(id)}" style="width:100%;margin-top:12px">Share outside NativeCTO</button>`;
+      <button class="ghost" data-r="outside" data-id="${s.esc(id)}" style="width:100%;margin-top:12px">Share outside $Native</button>`;
     const people = await s.profilesById(ids);
     const list = q("#sxShareList");
     if (list && !list.dataset.searched) list.innerHTML = rows(ids.map((x) => people.get(x)).filter(Boolean), id) || `<div class="muted" style="margin-top:10px">Search for someone to send this to.</div>`;
@@ -192,7 +192,7 @@
       else if (a === "share") share(reel);
       else if (a === "outside") {
         const link = `${location.origin}${location.pathname}?post=${el.dataset.id}`;
-        if (navigator.share) navigator.share({ title: "NativeCTO", url: link }).catch(() => {});
+        if (navigator.share) navigator.share({ title: "$Native", url: link }).catch(() => {});
         else navigator.clipboard.writeText(link).then(() => s.toast("Link copied"));
       }
       else if (a === "send") {
