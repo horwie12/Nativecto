@@ -122,7 +122,7 @@
         <button class="btn" style="width:100%;margin-top:8px">Send</button></form>
       <div class="card"><b>History</b>${(t.data || []).map((x) => {
         const out = x.sender_id === s.me().id, other = people.get(out ? x.recipient_id : x.sender_id);
-        return `<div class="row between" style="margin-top:8px"><span>${out ? "Sent to" : "From"} @${s.esc(other?.handle || "member")}</span><b style="color:${out ? "#fb7185" : "#34d399"}">${out ? "−" : "+"}${num(x.amount, 8)} ${s.esc(x.coin.toUpperCase())}</b></div>`;
+        return `<div class="row between" style="margin-top:8px"><span>${out ? "Sent to" : "From"} @${s.esc(other?.handle || "member")}${s.badge(other?.id)}</span><b style="color:${out ? "#fb7185" : "#34d399"}">${out ? "−" : "+"}${num(x.amount, 8)} ${s.esc(x.coin.toUpperCase())}</b></div>`;
       }).join("") || `<div class="muted">Nothing yet.</div>`}</div>`);
   }
 
@@ -241,7 +241,7 @@
     if (myKey && k.data) text = await decrypt(m, await sharedKey(k.data.public_key));
     const box = q("#sxPop");
     box.dataset.id = m.sender_id;
-    box.innerHTML = `<div class="row">${s.avatar(p)}<span style="min-width:0"><b>${s.esc(p.display_name)}</b>${count > 1 ? ` <span class="badge">${count}</span>` : ""}<br>${s.esc(!text ? "🔒 Sent you a message" : REEL.test(text) ? "🎬 Sent you a reel" : text.slice(0, 80))}</span></div>`;
+    box.innerHTML = `<div class="row">${s.avatar(p)}<span style="min-width:0"><b>${s.esc(p.display_name)}</b>${s.badge(m.sender_id)}${count > 1 ? ` <span class="badge">${count}</span>` : ""}<br>${s.esc(!text ? "🔒 Sent you a message" : REEL.test(text) ? "🎬 Sent you a reel" : text.slice(0, 80))}</span></div>`;
     box.style.display = "block";
     navigator.vibrate?.(150);
     clearTimeout(box.hideTimer);
@@ -315,7 +315,7 @@
     const people = await s.profilesById(ids);
     const when = (d) => (dayLabel(d) === "Today" ? clock(d) : dayLabel(d));
     page(`<div class="card" id="sxChatList"><b>Messages</b><div class="muted">🔒 End-to-end encrypted</div></div>
-      ${ids.map((x) => { const p = people.get(x); return p ? `<button class="row between card" style="width:100%" data-x="thread" data-id="${s.esc(x)}"><span class="row">${s.avatar(p)}<span style="text-align:left"><b>${s.esc(p.display_name)}</b><br><span class="muted">@${s.esc(p.handle)}</span></span></span><span style="text-align:right"><span class="muted">${last.has(x) ? s.esc(when(last.get(x))) : ""}</span><br>${unread[x] ? `<span class="badge">${unread[x]}</span>` : ""}</span></button>` : ""; }).join("") || `<div class="card muted">Follow someone, or open their profile and tap Message.</div>`}`);
+      ${ids.map((x) => { const p = people.get(x); return p ? `<button class="row between card" style="width:100%" data-x="thread" data-id="${s.esc(x)}"><span class="row">${s.avatar(p)}<span style="text-align:left"><b>${s.esc(p.display_name)}</b>${s.badge(x)}<br><span class="muted">@${s.esc(p.handle)}</span></span></span><span style="text-align:right"><span class="muted">${last.has(x) ? s.esc(when(last.get(x))) : ""}</span><br>${unread[x] ? `<span class="badge">${unread[x]}</span>` : ""}</span></button>` : ""; }).join("") || `<div class="card muted">Follow someone, or open their profile and tap Message.</div>`}`);
   }
 
   function applyTheme(name) {
@@ -336,7 +336,7 @@
     if (s.fail(k.error)) return;
     if (!k.data) return page(`<div class="card">${s.esc(p.display_name)} has not turned on chat yet. Ask them to open the Chat tab once.</div>`);
     const t = (peer = { id, key: await sharedKey(k.data.public_key), seen: "", count: 0, typedAt: 0 });
-    page(`<div class="card row between"><span class="row"><button class="ghost" data-x="chats">←</button>${s.avatar(p)}<span><b>${s.esc(p.display_name)}</b><br><span class="muted">🔒 End-to-end encrypted</span></span></span><button class="ghost" data-x="designs" aria-label="Chat design">🎨</button></div>
+    page(`<div class="card row between"><span class="row"><button class="ghost" data-x="chats">←</button>${s.avatar(p)}<span><b>${s.esc(p.display_name)}</b>${s.badge(id)}<br><span class="muted">🔒 End-to-end encrypted</span></span></span><button class="ghost" data-x="designs" aria-label="Chat design">🎨</button></div>
       <div class="card" id="sxDesigns" style="display:none">Design for this chat<div class="row" style="flex-wrap:wrap;margin-top:8px">${Object.entries(s.themes).map(([key, [label, accent, , mid]]) => `<button class="ghost" data-x="design" data-id="${key}" style="background:${mid};border-color:${accent}">${label}</button>`).join("")}</div></div>
       <div id="sxThread"><div id="sxMsgs"></div><div id="sxTyping"></div></div>
       <form class="row card" data-xform="message"><input name="text" maxlength="1000" placeholder="Message…" autocomplete="off" required><button class="btn">Send</button></form>`);
